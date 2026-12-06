@@ -12,7 +12,7 @@ The owner’s December 6 realignment takes precedence over earlier checkpoint nu
 | Original Phase 2 Kafka-backed MVP | Partially implemented | HTTP path works. Live streaming gate outstanding |
 | B1 KRaft broker, producer, consumer, retry, offsets and dead letters | Implemented and verified | GitHub Linux B1 run 47633255413 |
 | B1 runtime acceptance | Implemented and verified | GitHub Linux runner passed; local Docker still unverified |
-| B2 batch and Structured Streaming, event time, watermark, deduplication, windows, behavioural features and recovery | Implemented but unverified | Dedicated B2 workflow must pass live Kafka, event-time, feature, recovery and SQLite parity assertions |
+| B2 batch and Structured Streaming, event time, watermark, deduplication, windows, behavioural features and recovery | Implemented and verified | Linux run 47633900219 passed Kafka input, watermark rejection, feature and finalized-window assertions, checkpoint restart and SQLite parity |
 | B3 Bronze provenance, canonical Silver, Gold aggregates, late labels, idempotent backfill and quality checks | Not implemented | After B2, create, rerun, query and measure actual Delta tables |
 | External data audit, EDA, statistics, feature engineering, model training and evaluation | Partially implemented | Synthetic baselines and held-out amount-band evaluation exist; external validation and trained production model outstanding |
 | Point-in-time ML replay, experiment tracking, trained-model registry, promotion and rollback | Partially implemented | Local rule replay and synthetic experiments exist. Trained-model lifecycle remains outstanding |

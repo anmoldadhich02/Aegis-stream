@@ -1,10 +1,12 @@
 # AegisStream implementation status
 
-## Current gate — B2 Spark acceptance
+## B2 verified — stopped before B3
 
 B1 verified on the GitHub Linux runner at c223869415a9eec3e45477efacc57d787b192f61. Independently inspected job 146030430094 in [run 47633255413](https://github.com/anmoldadhich02/Aegis-stream/actions/runs/47633255413). Both regression passes reported 19 passed and one warning. Compose started successfully. The live verifier recorded 106 deliveries, 94 unique accepted payments, 5 valid duplicates, 7 dead letters, 100 labels and committed offsets 40 and 106. Local macOS Docker remains unverified.
 
-B2 has a dedicated Linux acceptance workflow. A successful live job is required before advancing. Local pre-change regression suite: 19 passed with one warning.
+[Linux run 47633900219, job 146032459602](https://github.com/anmoldadhich02/Aegis-stream/actions/runs/47633900219/job/146032459602) passed on implementation commit 9c21b7310011208e26f7d6da73cc63d25b4e67f0. The job ran a real Compose Kafka broker and PySpark local[2]. Eight Kafka records yielded five canonical payments: one duplicate, one malformed record and one expired event were excluded. Spark reported one row dropped by watermark. An out-of-order payment within tolerance was retained. The finalized five-minute window contained three payments totalling 24,057 cents. Feature assertions excluded records unavailable at decision time. Restarted streaming queries retained their checkpoint query IDs and the idle restart left sink contents unchanged. Daily count, amount and review count matched the SQLite reference. Regression suite: 19 passed, one warning, before (0.48s) and after (0.47s) on Linux. Local macOS regressions also passed 19/19 before and after; the updated React bundle built.
+
+Acceptance covers one broker, one partition and a two-thread Spark runtime. Recovery covers stopping and reopening streaming queries. Multi-host scheduling and machine-loss failover were outside this gate. B3 has not started.
 
 ## Historical B1 environment and reproduction
 
