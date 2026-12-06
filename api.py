@@ -80,6 +80,20 @@ def create_app(database: str) -> FastAPI:
         reproduced = score_usd_amount_v1(Transaction.model_validate_json(row[0]))
         return {"original": original, "reproduced": reproduced, "matches": original == reproduced}
 
+    @app.get("/decisions/{event_id}/counterfactual")
+    def counterfactual(event_id: UUID, threshold_minor: int = Query(ge=1, le=10**12)):
+        with closing(connect()) as conn:
+            row = conn.execute(
+                "SELECT payload, decision FROM decisions WHERE event_id=?", (str(event_id),)
+            ).fetchone()
+        if row is None:
+            raise HTTPException(404, "Decision not found")
+        payment = Transaction.model_validate_json(row[0])
+        original = Decision.model_validate_json(row[1])
+        action = "review" if payment.amount_minor >= threshold_minor else "allow"
+        return {"original": original, "hypothetical_action": action,
+                "threshold_minor": threshold_minor, "changed": action != original.action}
+
     dashboard = Path(__file__).parent / "dashboard" / "dist"
     if dashboard.is_dir():
         app.mount("/", StaticFiles(directory=dashboard, html=True), name="dashboard")

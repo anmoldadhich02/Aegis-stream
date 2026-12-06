@@ -31,3 +31,5 @@ Checkpoint B received owner approval to proceed. Distributed processing and mode
 ## Checkpoint C — historical rule replay
 
 GET /decisions/{event_id}/replay recomputes the version-one amount rule from the stored payment and compares its entire decision with the original. An unavailable rule version returns 409. The 13-test suite passed, including replay agreement, discrepancy reporting, preservation of the original, unknown versions and missing IDs.
+
+The counterfactual endpoint GET /decisions/{event_id}/counterfactual?threshold_minor=100 compares a hypothetical USD amount cutoff with the recorded action. The focused unittest passed using Python 3.12, including below/equal/above boundary cases, missing events, invalid thresholds and unchanged history. This is threshold evaluation only. Model-version comparisons and the distributed gates remain open.
