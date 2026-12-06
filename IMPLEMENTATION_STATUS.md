@@ -1,5 +1,20 @@
 # AegisStream implementation status
 
+## Current gate — B1 Kafka, awaiting live acceptance
+
+PROJECT_PLAN.md owns the requirement classifications. Historical entries below record what was known on their respective runs. Reviewed upstream head 1cf0ca0. Paused the scheduled writer and verified its prior run had finished. The existing GitHub workflow runs local Python and browser acceptance; its presence alone establishes no Kafka result.
+
+Development host: macOS 27.2.1, Apple M2, 8 GB RAM, Java 22.0.2 default with Temurin 21.0.8 also installed. Docker Compose v5.1.4 validated the streaming configuration. A clean Python 3.11.4 environment was created. Package-index access timed out. Python 3.14 host regression results before and after B1 preparation: 19 passed, one Starlette test-client deprecation warning on each run. Both B1 scripts passed bytecode compilation.
+
+Docker Compose could not pull or start apache/kafka:3.9.1 because the Docker Desktop socket was absent. Starting Desktop from this environment encountered a permission denial opening its host log. No broker traffic, committed offsets, restart recovery, or live DLQ count observed on this host. B2 and B3 have not started.
+
+### Reproduce B1
+
+On a Docker-enabled host with package access, use Python 3.11 to create a clean virtual environment, install requirements-kafka.txt, run the existing tests, and run docker compose --profile streaming up -d --wait. Start Uvicorn on port 18081 with AEGIS_DB pointing to a **fresh disposable database**. Run python verify_kafka.py in that environment, then rerun pytest. The acceptance harness generates isolated topic names and checks the broker offsets, five duplicate deliveries, seven malformed deliveries, 94 distinct accepted payments and 100 label envelopes. These are expected assertions until a live run passes. The B1 GitHub workflow automates these commands. Stop Compose after the run; keep the volume when testing restarts.
+
+## Earlier evidence
+
+
 ## Checkpoint A — local transaction workflow
 
 The event contract, deterministic simulator, HTTP ingestion adapter, versioned amount rule, SQLite decision store and React dashboard are implemented. Python 3.14.5 and Node 24.13.1 were used for verification. The default development host reported Java 22.0.2 and an unavailable Docker daemon.

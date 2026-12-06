@@ -1,0 +1,3 @@
+# Development protocol
+
+PROJECT_PLAN.md is the authoritative roadmap. Consult IMPLEMENTATION_STATUS.md for observed results and ARCHITECTURE.md for system boundaries. Coordinate a single writer, check the scheduled run and branch head before starting, and publish with an expected-head lease. Keep the lightweight application operable. Run the regression suite before and after each milestone. Record the environment, commands, results and open failures. Advance only after the milestone's live acceptance criterion passes. During the distributed foundation work, freeze dashboard expansion, hosted infrastructure and advanced MLOps.

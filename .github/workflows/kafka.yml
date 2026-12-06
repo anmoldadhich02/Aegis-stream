@@ -1,0 +1,28 @@
+name: B1 live Kafka acceptance
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  kafka:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: |
+          python -m venv .venv
+          .venv/bin/pip install -r requirements-kafka.txt
+          .venv/bin/python -m pytest -q
+      - run: docker compose --profile streaming up -d --wait
+      - run: |
+          AEGIS_DB="$RUNNER_TEMP/b1.sqlite3" .venv/bin/uvicorn api:app --port 18081 &
+          api_pid=$!
+          trap 'kill "$api_pid" || true' EXIT
+          .venv/bin/python verify_kafka.py
+          .venv/bin/python -m pytest -q
+      - if: failure()
+        run: docker compose --profile streaming logs --tail 150
+      - if: always()
+        run: docker compose --profile streaming down -v

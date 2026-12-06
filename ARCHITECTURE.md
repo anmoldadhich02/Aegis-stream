@@ -1,0 +1,7 @@
+# Execution boundaries
+
+The verified local path is simulator → FastAPI → validated Transaction → versioned USD amount rule → SQLite decisions. The React dashboard reads that API. The separate local raw landing and SQLite import retain input digests and quarantine rejected lines.
+
+B1 introduces an optional, single-node KRaft broker with a persistent volume, 384 MiB maximum JVM heap and 1 GiB container limit. Docker supplies the broker JVM. The Python producer reuses the scenario generator and publishes payments and delayed-label envelopes to separate Kafka topics. A manual-offset consumer validates payment bytes and calls the existing idempotent HTTP sink. Invalid input and permanent payload conflicts go to the dead-letter topic with original bytes and source coordinates. Kafka acknowledges the dead letter before the consumer commits. On transient HTTP failure the consumer retries with backoff and exits without committing on exhaustion. Restart with the same group. A crash between sink acknowledgement and offset commit can replay delivery; the payment store deduplicates event IDs. Dead letters use a stable source-coordinate key and may repeat after a crash.
+
+B2 will consume Kafka in Spark and add event-time state and checkpoints. B3 will persist Delta transaction logs and materialize Bronze, Silver and Gold. Dashboard exports and local SQLite tables supply no execution evidence for those paths. The local rule registry tracks amount thresholds. A trained-model registry is a later component.
