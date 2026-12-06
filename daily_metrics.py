@@ -26,6 +26,8 @@ def rebuild(database, start: date, end: date):
             WHERE date(json_extract(payload, '$.occurred_at')) BETWEEN ? AND ?
             GROUP BY event_day
         """, bounds)
+        conn.execute("CREATE TABLE IF NOT EXISTS backfills (start TEXT,end TEXT,finished TEXT)")
+        conn.execute("INSERT INTO backfills VALUES (?,?,strftime('%Y-%m-%dT%H:%M:%fZ','now'))",bounds)
         return conn.execute("""
             SELECT day, payments, amount_minor, reviews FROM daily_metrics
             WHERE day BETWEEN ? AND ? ORDER BY day

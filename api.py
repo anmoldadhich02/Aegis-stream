@@ -3,7 +3,9 @@
 import os
 import sqlite3
 from contextlib import closing
-from datetime import UTC
+from datetime import UTC, datetime
+from time import perf_counter
+from payment_history import initialize, install_history
 from pathlib import Path
 from uuid import UUID
 
@@ -11,6 +13,7 @@ from fastapi import FastAPI, HTTPException, Query, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
+import rule_registry
 from events import Transaction
 
 
@@ -22,11 +25,17 @@ class Decision(BaseModel):
 
 
 def score_usd_amount_v1(event: Transaction) -> Decision:
-    review = event.amount_minor >= 100_000
+    return score_version(event, "usd-amount-v1")
+
+
+def score_version(event, version):
+    limit = rule_registry.LIMITS[version]
+    review = event.amount_minor >= limit
     return Decision(
         event_id=event.event_id,
         action="review" if review else "allow",
-        reason="USD amount at least 1000" if review else "USD amount below 1000",
+        rule_version=version,
+        reason=f"USD amount {'at least' if review else 'below'} {limit//100}",
     )
 
 
@@ -38,6 +47,8 @@ def create_app(database: str) -> FastAPI:
         conn.execute("""CREATE TABLE IF NOT EXISTS decisions (
             event_id TEXT PRIMARY KEY, payload TEXT NOT NULL, decision TEXT NOT NULL
         )""")
+        initialize(conn)
+        rule_registry.initialize(conn)
         return conn
 
     @app.post("/transactions", response_model=Decision)
@@ -54,7 +65,11 @@ def create_app(database: str) -> FastAPI:
                 if stored[0] != payload:
                     raise HTTPException(409, "Event ID already belongs to another payload")
                 return Decision.model_validate_json(stored[1])
-            decision = score_usd_amount_v1(event)
+            version = rule_registry.active(conn)
+            start = perf_counter()
+            decision = score_version(event, version)
+            elapsed = (perf_counter() - start) * 1000
+            conn.execute("INSERT INTO scoring VALUES (?,?,?)", (key, datetime.now(UTC).isoformat(), elapsed))
             conn.execute("INSERT INTO decisions VALUES (?, ?, ?)",
                          (key, payload, decision.model_dump_json()))
             response.status_code = 201
@@ -75,9 +90,9 @@ def create_app(database: str) -> FastAPI:
         if row is None:
             raise HTTPException(404, "Decision not found")
         original = Decision.model_validate_json(row[1])
-        if original.rule_version != "usd-amount-v1":
+        if original.rule_version not in rule_registry.LIMITS:
             raise HTTPException(409, "Historical rule version is unavailable")
-        reproduced = score_usd_amount_v1(Transaction.model_validate_json(row[0]))
+        reproduced = score_version(Transaction.model_validate_json(row[0]),original.rule_version)
         return {"original": original, "reproduced": reproduced, "matches": original == reproduced}
 
     @app.get("/decisions/{event_id}/counterfactual")
@@ -94,6 +109,7 @@ def create_app(database: str) -> FastAPI:
         return {"original": original, "hypothetical_action": action,
                 "threshold_minor": threshold_minor, "changed": action != original.action}
 
+    install_history(app, connect)
     from console_api import install_console
     install_console(app, connect, score_usd_amount_v1)
 

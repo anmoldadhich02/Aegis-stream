@@ -11,13 +11,16 @@ from time import perf_counter
 from fastapi import HTTPException, Query, Request
 from pydantic import ValidationError
 
+from model_evaluation import calibration
+from operations import evidence
 from events import Transaction
 from scenarios import generate
 
 
 def install_console(app, connect, score):
     samples = deque(maxlen=1000)
-    experiments = deque(maxlen=20)
+    def experiment_store(conn):
+        conn.execute("CREATE TABLE IF NOT EXISTS experiments (result TEXT NOT NULL)")
     started = perf_counter()
 
     @app.middleware("http")
@@ -31,6 +34,15 @@ def install_console(app, connect, score):
         finally:
             samples.append((start, status, (perf_counter()-start)*1000))
 
+    @app.get("/console/archive")
+    def archive(before: str, offset: int = Query(0,ge=0)):
+        with closing(connect()) as conn:
+            rows = conn.execute("""SELECT payload,decision FROM decisions
+                WHERE julianday(json_extract(payload,'$.occurred_at'))<=julianday(?)
+                ORDER BY julianday(json_extract(payload,'$.occurred_at')) DESC,event_id LIMIT 201 OFFSET ?""",
+                (before,offset)).fetchall()
+        return {"rows":[dict(json.loads(p),decision=json.loads(d)) for p,d in rows[:200]],"more":len(rows)>200}
+
     @app.get("/console")
     def overview():
         start = perf_counter()
@@ -42,10 +54,20 @@ def install_console(app, connect, score):
                 json_extract(decision,'$.action')='review'),0) FROM decisions""").fetchone()
             trend = list(conn.execute("""SELECT substr(json_extract(payload,'$.occurred_at'),1,10),
                 count(*) FROM decisions GROUP BY 1 ORDER BY 1 DESC LIMIT 14"""))
+            experiment_store(conn)
+            experiments = [json.loads(row[0]) for row in conn.execute("SELECT result FROM experiments ORDER BY rowid DESC LIMIT 20")]
+            operations = evidence(conn)
+            labelled, fraud = conn.execute("SELECT count(*),sum(fraud) FROM confirmations").fetchone()
+            latency, scored = conn.execute("SELECT avg(elapsed_ms),count(*) FROM scoring").fetchone()
+            newest = conn.execute("SELECT max(json_extract(payload,'$.occurred_at')) FROM decisions").fetchone()[0]
+            bands = dict(conn.execute("""SELECT CASE WHEN json_extract(payload,'$.amount_minor') < 50000 THEN 'Low'
+                WHEN json_extract(payload,'$.amount_minor') < 100000 THEN 'Elevated' ELSE 'Review' END, count(*)
+                FROM decisions GROUP BY 1"""))
         now = perf_counter()
         window = [s for s in list(samples) if now-s[0] <= 60]
         durations = sorted(s[2] for s in window)
-        return dict(rows=rows,total=total,reviews=reviews,trend=trend[::-1],
+        return dict(operations=operations,labelled=labelled,fraud=fraud or 0,mean_score_ms=latency,scored=scored,newest=newest,bands=bands,
+                    http_ms={str(p):durations[round(p/100*(len(durations)-1))] for p in (50,95,99) if durations},rows=rows,total=total,reviews=reviews,trend=trend[::-1],
                     observed=datetime.now(UTC).isoformat(),query_ms=(now-start)*1000,
                     requests=len(window),errors=sum(s[1]>=400 for s in window),
                     p95_ms=durations[int(.95*(len(durations)-1))] if durations else None,
@@ -67,6 +89,7 @@ def install_console(app, connect, score):
         counts=Counter()
         settings = dict(bursts=bursts, duplicates=duplicates, malformed=malformed,
                         delayed_labels=delayed_labels, drift=drift)
+        amounts = {}
         for row in generate(count, seed, **settings):
             if row["kind"]=="confirmation":
                 labels[row["data"]["event_id"]]=row["data"]["fraud"]
@@ -82,10 +105,23 @@ def install_console(app, connect, score):
                 continue
             tick=perf_counter()
             seen[key]=score(payment).action
+            amounts[key] = payment.amount_minor
             times.append((perf_counter()-tick)*1000)
         elapsed=perf_counter()-begin
         matrix=Counter(("true" if (action=="review")==labels[k] else "false")+
                        (" positive" if action=="review" else " negative") for k,action in seen.items())
+        candidate = Counter()
+        bins = {}
+        phases = [[], []]
+        for key, amount in amounts.items():
+            actual = labels[key]
+            predicted = amount >= 150000
+            candidate[("true" if predicted == actual else "false") + (" positive" if predicted else " negative")] += 1
+            band = "Below $500" if amount < 50000 else "$500–999" if amount < 100000 else "$1,000 and above"
+            bucket = bins.setdefault(band, [0, 0])
+            bucket[0] += 1
+            bucket[1] += actual
+            phases[int(int(key.replace("-", ""),16)-1 >= count//2)].append(amount)
         recovered=None
         if failure:
             with closing(sqlite3.connect(":memory:")) as db:
@@ -98,6 +134,9 @@ def install_console(app, connect, score):
         result=dict(at=datetime.now(UTC).isoformat(),count=count,seed=seed,valid=len(seen),
                     positives=sum(labels[k] for k in seen),matrix=dict(matrix),counts=dict(counts),
                     per_second=len(seen)/elapsed,score_p95_ms=sorted(times)[int(.95*(len(times)-1))],
+                    calibration=calibration(amounts,labels,seed,settings),candidate=dict(candidate),bands=bins,phase_means=[sum(a)/len(a)/100 if a else None for a in phases],
                     recovered=recovered,settings=settings)
-        experiments.appendleft(result)
+        with closing(connect()) as conn, conn:
+            experiment_store(conn)
+            conn.execute("INSERT INTO experiments VALUES (?)", (json.dumps(result),))
         return result

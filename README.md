@@ -18,3 +18,15 @@ Open http://127.0.0.1:8000/ and run `python simulate.py --count 20` in another t
 ## Delivery semantics
 
 An immediate SQLite transaction serializes competing writes. A matching replay returns the saved decision. A changed payload with the same ID returns HTTP 409. A client can retry after a lost response. This local adapter uses no message broker. The rules operate exclusively on synthetic USD payments.
+
+### Console data sources
+
+Run the dashboard build and start the API as described above. New decisions record scoring latency. Submit a later outcome with `PUT /decisions/{event_id}/confirmation` using a JSON object with a boolean `fraud` and ISO timestamp `confirmed_at`. Historical Replay uses the selected local time to filter confirmation timestamps. Existing payments with unknown scoring timestamps remain queryable.
+
+Set `AEGIS_SILVER_DB` to the SQLite file produced by import_deliveries.py for import history and quarantined source lines. Running daily_metrics.py against the API database records completed backfills. Simulation runs persist in that database. Each new run compares two amount thresholds and evaluates a smoothed amount-band probability estimator trained on a separate synthetic seed.
+
+For deployment observations set `AEGIS_OPERATIONS_EXPORT` to a local JSON file. Supported keys are **Kafka consumer lag**, **Lakehouse tables**, **Service health**, **Scaling measurements**, **Cost results**, and **Model registry**. Each holds an array of objects with scalar fields. Include collection time, units, and source in the fields. Use actual topic, group, partition and lag measurements for Kafka, table names and measured row counts for lakehouse tables, and dated promotion or rollback events for the registry. Refresh the export atomically. The dashboard reads it on refresh.
+
+Collect observations using `python collect_operations.py operations.json --url http://127.0.0.1:8000/decisions`. This runs 24 requests each at one, two and four concurrent clients. Optional flags include `--hourly-usd` for an estimate at your compute rate, `--kafka BROKER` for consumer-group observations using the installed Kafka CLI, and `--delta TABLE_DIRECTORY` for Delta row counts using deltalake and pyarrow.
+
+For the local registry, `python rule_registry.py aegis.sqlite3 usd-amount-v2` promotes the $1,500 threshold and `python rule_registry.py aegis.sqlite3 rollback` restores the previous version. The ML console displays both events. Every new payment records its serving version, and replay uses the recorded version.

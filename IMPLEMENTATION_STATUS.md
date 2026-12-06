@@ -18,4 +18,49 @@ The first local historical backfill aggregates UTC payment days from the persist
 
 Run `python daily_metrics.py aegis.sqlite3 2026-01-01 2026-01-02` after ingesting payments. Output columns are UTC date, payment count, amount in cents and review count. Empty days produce no row. The operation takes a SQLite write lock for the duration of the backfill. The local results can serve as a reference for distributed pipeline parity checks. Kafka, Spark and Delta execution remain pending.
 
+### TCP integration verification
+
+On a Linux host with Python 3.12.16, Uvicorn accepted the real simulator over localhost TCP. All 20 first deliveries returned 201 and all 20 replay deliveries returned 200. The daily backfill reported 20 payments, 1,506,610 USD cents and seven reviews. This run used installed host dependencies. Browser rendering remains unverified. The host lacked pytest, so the earlier eleven-case suite was not rerun here.
+
+The owner approved progression through all remaining checkpoints. Keep reporting actual acceptance results for each phase.
+
+The synthetic scenario generator now emits bursty, duplicate, delayed, out-of-order, malformed and incomplete payment messages, with a mid-run distribution change and separately timestamped synthetic fraud confirmations. Run `python scenarios.py --count 100 --seed 7` to generate 106 payment deliveries and 100 confirmations. Labels become available two days after event time. All 12 local tests passed. These labels are simulated and do not measure real-world fraud detection accuracy.
+
+Checkpoint B received owner approval to proceed. Distributed processing and model evaluation acceptance gates remain open.
+
+## Checkpoint C — historical rule replay
+
+GET /decisions/{event_id}/replay recomputes the version-one amount rule from the stored payment and compares its entire decision with the original. An unavailable rule version returns 409. The 13-test suite passed, including replay agreement, discrepancy reporting, preservation of the original, unknown versions and missing IDs.
+
+The counterfactual endpoint GET /decisions/{event_id}/counterfactual?threshold_minor=100 compares a hypothetical USD amount cutoff with the recorded action. The focused unittest passed using Python 3.12, including below/equal/above boundary cases, missing events, invalid thresholds and unchanged history. This is threshold evaluation only. Model-version comparisons and the distributed gates remain open.
+
+### Synthetic data audit
+
+Run `python scenarios.py --count 100 --seed 7 > sample.jsonl` and `python audit_scenarios.py sample.jsonl --as-of 2026-01-04T00:00:00Z`. The audit hashes the complete input and filters records by availability before joining confirmations. Observed 94 valid unique payments, five valid replays, seven invalid deliveries, six unmatched confirmations and seven positive labels among the 94 matched payments. At the January 2 cutoff none of those confirmations were available. All 15 local tests passed. External dataset validation and model evaluation remain open.
+
+The owner approved the synthetic audit milestone. The audit now evaluates the deployed baseline rule on matched, available labels. For the 94 labelled synthetic payments it reported 4 true positives, 26 false positives, 3 false negatives and 61 true negatives. Precision and recall are undefined when their respective denominators are zero. All 15 tests passed. These results describe the synthetic fixture only.
+
+The owner approved the single-sample baseline evaluation. Running `python compare_baseline.py` on seeds 7, 17 and 27 generated 1,000 synthetic payments per seed, with 946 labelled and valid per sample. Precision ranged from 6.4% to 11.1% and recall from 48.2% to 60.8%. All 15 existing tests passed. This comparison measures variation under the same synthetic generator. External model validation remains outstanding.
+
+### Local raw landing
+
+Run `python land_raw.py sample.jsonl raw/` to preserve original bytes before parsing. The filename is the SHA-256 digest. On a local filesystem supporting hard links, concurrent retries publish a single complete file and verify existing contents. The focused unittest passed with eight deliveries, malformed input bytes and deliberate corruption. Parquet/Delta conversion and distributed execution are still open.
+
+### Local validated payment import
+
+`python import_deliveries.py raw/<sha256>.jsonl silver.db` imports valid synthetic payment envelopes into SQLite, retaining source digest and line number. Identical retries deduplicate, conflicting or malformed rows are quarantined, and confirmations remain in raw storage. The import and its checkpoint commit together only after digest verification. Two focused unittests passed, covering raw landing, replay, conflict quarantine and rollback of a bad-checksum batch. Parquet/Delta and distributed execution remain open.
+
+The owner approved the validated local payment import milestone. All 17 pytest cases passed together on the development host. In a separate seed-7 integration run, 1,000 generated payments went through raw landing and two import attempts. SQLite contained 946 accepted unique payments, 57 rejected deliveries, and one completed file checkpoint after the second attempt. Counts refer to payments and deliveries respectively because the generator also emits retries.
+
+### Browser acceptance
+
+The live React page displayed its empty state, then automatically showed 13 allow and 7 review decisions after 20 HTTP inserts and 20 replays. The browser investigation on event ending 0014 reproduced its recorded review decision and displayed hypothetical allow at USD 2,000. Verified manually in the in-app browser against Uvicorn. The separate Python Playwright runner remains unexecuted on this host. The broader nine-screen product interface remains in progress.
+
+Nine console routes are now available. Browser checks activated all nine navigation links by keyboard and opened every route at 390px width with no document overflow. A 100-payment dev simulation completed with 94 valid payments. The frontend built successfully and all 17 existing tests passed. Start with AEGIS_DEV_SIMULATION=1 to enable loopback experiments. Kafka/lakehouse metrics, versioned calibrated models, outcome-aware replay, registry history, cloud cost and scaling evidence are outstanding. Experiments and request measurements are process-local.
+
+
 Simulation Centre now exposes five independent scenario switches and records their settings with each benchmark. The default generator retains its original fixture. With every condition disabled, seed 7 produced 100 valid unique payments at 100 distinct event times and 100 confirmations. The dashboard bundle built and all 17 existing tests passed.
+
+### Nine-screen website acceptance
+
+The local dashboard now includes persistent outcomes, scoring measurements, paginated historical selection, two versioned amount rules, a promotion and rollback log, account history, synthetic calibration and drift, quarantine inspection, backfill history, benchmark exports and external measurement collectors. All 19 tests passed and the React production bundle built. In the in-app browser a 100-payment scenario completed with 94 valid payments, the observed overview showed 20 ingested payments and 7 reviews, and Historical Replay revealed the January 3 confirmation. Keyboard activation worked for all nine routes at 390px with no document-level overflow. Local HTTP measurements covered 24 queries each at one, two and four concurrent clients. Kafka and Delta collectors have not run against live services here. Cloud billing, multi-host scaling and independent browser engines remain unverified.

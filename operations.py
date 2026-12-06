@@ -1,0 +1,38 @@
+"""Read local pipeline evidence, including optional read-only deployment exports."""
+import json
+import os
+import sqlite3
+from contextlib import closing
+from pathlib import Path
+
+
+def evidence(conn):
+    result = {}
+    if conn.execute("SELECT 1 FROM sqlite_master WHERE name='backfills'").fetchone():
+        result["Backfills"] = [dict(zip(("Start","End","Finished UTC"),row)) for row in
+                               conn.execute("SELECT start,end,finished FROM backfills ORDER BY rowid DESC LIMIT 20")]
+    path = os.getenv("AEGIS_SILVER_DB")
+    if path:
+        try:
+            with closing(sqlite3.connect(Path(path).resolve().as_uri()+"?mode=ro",uri=True)) as silver:
+                result["Validated payments"] = [{"Rows":silver.execute("SELECT COUNT(*) FROM payments").fetchone()[0]}]
+                result["Pipeline imports"] = [{"Source digest":row[0]} for row in silver.execute("SELECT digest FROM imports ORDER BY rowid DESC LIMIT 20")]
+                result["Quarantine"] = [dict(zip(("Source digest","Line","Reason"),row)) for row in
+                                        silver.execute("SELECT digest,line,reason FROM rejected ORDER BY rowid DESC LIMIT 50")]
+        except sqlite3.Error:
+            result["Silver database"] = [{"Status":"Cannot read configured import database"}]
+    source = os.getenv("AEGIS_OPERATIONS_EXPORT")
+    if source:
+        try:
+            document = json.loads(Path(source).read_text())
+            for key in ("Kafka consumer lag","Lakehouse tables","Scaling measurements","Cost results","Service health","Model registry"):
+                rows = document.get(key, [])
+                if not isinstance(rows,list) or not all(isinstance(r,dict) and all(isinstance(v,(str,float,int,type(None))) for v in r.values()) for r in rows):
+                    raise ValueError("invalid rows")
+                result[key] = rows[:100]
+        except (OSError,ValueError,AttributeError):
+            result["Export status"] = [{"Status":"Cannot read configured operations export"}]
+    local_changes = [dict(zip(("Version","Previous","Action","Recorded UTC"),row)) for row in
+                     conn.execute("SELECT * FROM rule_changes ORDER BY rowid DESC LIMIT 30")]
+    result["Model registry"] = local_changes + result.get("Model registry",[])
+    return result
