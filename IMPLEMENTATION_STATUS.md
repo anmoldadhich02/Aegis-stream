@@ -1,6 +1,12 @@
 # AegisStream implementation status
 
-## Current gate — B1 Kafka, awaiting live acceptance
+## Current gate — B2 Spark acceptance
+
+B1 verified on the GitHub Linux runner at c223869415a9eec3e45477efacc57d787b192f61. Independently inspected job 146030430094 in [run 47633255413](https://github.com/anmoldadhich02/Aegis-stream/actions/runs/47633255413). Both regression passes reported 19 passed and one warning. Compose started successfully. The live verifier recorded 106 deliveries, 94 unique accepted payments, 5 valid duplicates, 7 dead letters, 100 labels and committed offsets 40 and 106. Local macOS Docker remains unverified.
+
+B2 has a dedicated Linux acceptance workflow. A successful live job is required before advancing. Local pre-change regression suite: 19 passed with one warning.
+
+## Historical B1 environment and reproduction
 
 PROJECT_PLAN.md owns the requirement classifications. Historical entries below record what was known on their respective runs. Reviewed upstream head 1cf0ca0. Paused the scheduled writer and verified its prior run had finished. The existing GitHub workflow runs local Python and browser acceptance; its presence alone establishes no Kafka result.
 

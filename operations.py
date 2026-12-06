@@ -21,6 +21,15 @@ def evidence(conn):
                                         silver.execute("SELECT digest,line,reason FROM rejected ORDER BY rowid DESC LIMIT 50")]
         except sqlite3.Error:
             result["Silver database"] = [{"Status":"Cannot read configured import database"}]
+    progress = os.getenv("AEGIS_SPARK_PROGRESS")
+    if progress:
+        try:
+            rows = json.loads(Path(progress).read_text())
+            if not isinstance(rows,list) or not all(isinstance(row,dict) for row in rows):
+                raise ValueError("unexpected progress format")
+            result["Spark processing"] = rows[-30:]
+        except (OSError, ValueError):
+            result["Spark processing"] = [{"Status":"Cannot read configured Spark progress"}]
     source = os.getenv("AEGIS_OPERATIONS_EXPORT")
     if source:
         try:
