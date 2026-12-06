@@ -55,7 +55,9 @@ def install_console(app, connect, score):
 
     @app.post("/console/experiment")
     def experiment(request: Request, count: int = Query(100,ge=10,le=2000),
-                   seed: int = Query(7,ge=0,le=100000), failure: bool=False):
+                   seed: int = Query(7,ge=0,le=100000), failure: bool=False,
+                   bursts: bool=True, duplicates: bool=True, malformed: bool=True,
+                   delayed_labels: bool=True, drift: bool=True):
         if (os.getenv("AEGIS_DEV_SIMULATION")!="1" or request.client.host not in
             ("127.0.0.1","::1") or request.headers.get("origin") not in
             (None, str(request.base_url).rstrip("/"))):
@@ -63,7 +65,9 @@ def install_console(app, connect, score):
         begin=perf_counter()
         seen, labels, times = {}, {}, []
         counts=Counter()
-        for row in generate(count,seed):
+        settings = dict(bursts=bursts, duplicates=duplicates, malformed=malformed,
+                        delayed_labels=delayed_labels, drift=drift)
+        for row in generate(count, seed, **settings):
             if row["kind"]=="confirmation":
                 labels[row["data"]["event_id"]]=row["data"]["fraud"]
                 continue
@@ -94,6 +98,6 @@ def install_console(app, connect, score):
         result=dict(at=datetime.now(UTC).isoformat(),count=count,seed=seed,valid=len(seen),
                     positives=sum(labels[k] for k in seen),matrix=dict(matrix),counts=dict(counts),
                     per_second=len(seen)/elapsed,score_p95_ms=sorted(times)[int(.95*(len(times)-1))],
-                    recovered=recovered)
+                    recovered=recovered,settings=settings)
         experiments.appendleft(result)
         return result
