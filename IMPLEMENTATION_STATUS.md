@@ -45,3 +45,7 @@ The owner approved the single-sample baseline evaluation. Running `python compar
 ### Local raw landing
 
 Run `python land_raw.py sample.jsonl raw/` to preserve original bytes before parsing. The filename is the SHA-256 digest. On a local filesystem supporting hard links, concurrent retries publish a single complete file and verify existing contents. The focused unittest passed with eight deliveries, malformed input bytes and deliberate corruption. Parquet/Delta conversion and distributed execution are still open.
+
+### Local validated payment import
+
+`python import_deliveries.py raw/<sha256>.jsonl silver.db` imports valid synthetic payment envelopes into SQLite, retaining source digest and line number. Identical retries deduplicate, conflicting or malformed rows are quarantined, and confirmations remain in raw storage. The import and its checkpoint commit together only after digest verification. Two focused unittests passed, covering raw landing, replay, conflict quarantine and rollback of a bad-checksum batch. Parquet/Delta and distributed execution remain open.
