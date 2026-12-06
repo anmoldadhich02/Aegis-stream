@@ -21,3 +21,7 @@ Run `python daily_metrics.py aegis.sqlite3 2026-01-01 2026-01-02` after ingestin
 ### TCP integration verification
 
 On a Linux host with Python 3.12.16, Uvicorn accepted the real simulator over localhost TCP. All 20 first deliveries returned 201 and all 20 replay deliveries returned 200. The daily backfill reported 20 payments, 1,506,610 USD cents and seven reviews. This run used installed host dependencies. Browser rendering remains unverified. The host lacked pytest, so the earlier eleven-case suite was not rerun here.
+
+The owner approved progression through all remaining checkpoints. Keep reporting actual acceptance results for each phase.
+
+The synthetic scenario generator now emits bursty, duplicate, delayed, out-of-order, malformed and incomplete payment messages, with a mid-run distribution change and separately timestamped synthetic fraud confirmations. Run `python scenarios.py --count 100 --seed 7` to generate 106 payment deliveries and 100 confirmations. Labels become available two days after event time. All 12 local tests passed. These labels are simulated and do not measure real-world fraud detection accuracy.
