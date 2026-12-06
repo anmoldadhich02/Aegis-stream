@@ -21,7 +21,7 @@ class Decision(BaseModel):
     rule_version: str = "usd-amount-v1"
 
 
-def score(event: Transaction) -> Decision:
+def score_usd_amount_v1(event: Transaction) -> Decision:
     review = event.amount_minor >= 100_000
     return Decision(
         event_id=event.event_id,
@@ -54,7 +54,7 @@ def create_app(database: str) -> FastAPI:
                 if stored[0] != payload:
                     raise HTTPException(409, "Event ID already belongs to another payload")
                 return Decision.model_validate_json(stored[1])
-            decision = score(event)
+            decision = score_usd_amount_v1(event)
             conn.execute("INSERT INTO decisions VALUES (?, ?, ?)",
                          (key, payload, decision.model_dump_json()))
             response.status_code = 201
@@ -65,6 +65,20 @@ def create_app(database: str) -> FastAPI:
         with closing(connect()) as conn:
             rows = conn.execute("SELECT decision FROM decisions ORDER BY rowid DESC LIMIT ?", (limit,))
             return [Decision.model_validate_json(row[0]) for row in rows]
+
+    @app.get("/decisions/{event_id}/replay")
+    def replay(event_id: UUID):
+        with closing(connect()) as conn:
+            row = conn.execute(
+                "SELECT payload, decision FROM decisions WHERE event_id=?", (str(event_id),)
+            ).fetchone()
+        if row is None:
+            raise HTTPException(404, "Decision not found")
+        original = Decision.model_validate_json(row[1])
+        if original.rule_version != "usd-amount-v1":
+            raise HTTPException(409, "Historical rule version is unavailable")
+        reproduced = score_usd_amount_v1(Transaction.model_validate_json(row[0]))
+        return {"original": original, "reproduced": reproduced, "matches": original == reproduced}
 
     dashboard = Path(__file__).parent / "dashboard" / "dist"
     if dashboard.is_dir():

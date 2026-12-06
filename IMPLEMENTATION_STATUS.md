@@ -25,3 +25,9 @@ On a Linux host with Python 3.12.16, Uvicorn accepted the real simulator over lo
 The owner approved progression through all remaining checkpoints. Keep reporting actual acceptance results for each phase.
 
 The synthetic scenario generator now emits bursty, duplicate, delayed, out-of-order, malformed and incomplete payment messages, with a mid-run distribution change and separately timestamped synthetic fraud confirmations. Run `python scenarios.py --count 100 --seed 7` to generate 106 payment deliveries and 100 confirmations. Labels become available two days after event time. All 12 local tests passed. These labels are simulated and do not measure real-world fraud detection accuracy.
+
+Checkpoint B received owner approval to proceed. Distributed processing and model evaluation acceptance gates remain open.
+
+## Checkpoint C — historical rule replay
+
+GET /decisions/{event_id}/replay recomputes the version-one amount rule from the stored payment and compares its entire decision with the original. An unavailable rule version returns 409. The 13-test suite passed, including replay agreement, discrepancy reporting, preservation of the original, unknown versions and missing IDs.

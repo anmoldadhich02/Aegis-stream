@@ -32,3 +32,21 @@ def test_concurrent_delivery(tmp_path):
     assert sorted(r.status_code for r in responses) == [200] * 7 + [201]
     assert all(r.json()["action"] == "allow" for r in responses)
     assert len(client.get("/decisions").json()) == 1
+
+
+def test_historical_replay(tmp_path):
+    import sqlite3
+    db = str(tmp_path / "replay.db")
+    client = TestClient(create_app(db))
+    event = sample_event(0, datetime(2026, 1, 1, tzinfo=UTC))
+    path = f"/decisions/{event.event_id}/replay"
+    assert client.get(path).status_code == 404
+    original = client.post("/transactions", json=event.model_dump(mode="json")).json()
+    assert client.get(path).json() == {"original": original, "reproduced": original, "matches": True}
+    with sqlite3.connect(db) as conn:
+        conn.execute("""UPDATE decisions SET decision=json_set(decision, '$.action', 'review')""")
+    assert client.get(path).json()["matches"] is False
+    assert client.get("/decisions").json()[0]["action"] == "review"
+    with sqlite3.connect(db) as conn:
+        conn.execute("""UPDATE decisions SET decision=json_set(decision, '$.rule_version', 'unknown')""")
+    assert client.get(path).status_code == 409
