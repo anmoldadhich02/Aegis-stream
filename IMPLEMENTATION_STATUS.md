@@ -49,3 +49,5 @@ Run `python land_raw.py sample.jsonl raw/` to preserve original bytes before par
 ### Local validated payment import
 
 `python import_deliveries.py raw/<sha256>.jsonl silver.db` imports valid synthetic payment envelopes into SQLite, retaining source digest and line number. Identical retries deduplicate, conflicting or malformed rows are quarantined, and confirmations remain in raw storage. The import and its checkpoint commit together only after digest verification. Two focused unittests passed, covering raw landing, replay, conflict quarantine and rollback of a bad-checksum batch. Parquet/Delta and distributed execution remain open.
+
+The owner approved the validated local payment import milestone. All 17 pytest cases passed together on the development host. In a separate seed-7 integration run, 1,000 generated payments went through raw landing and two import attempts. SQLite contained 946 accepted unique payments, 57 rejected deliveries, and one completed file checkpoint after the second attempt. Counts refer to payments and deliveries respectively because the generator also emits retries.
