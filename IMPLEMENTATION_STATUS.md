@@ -33,3 +33,7 @@ Checkpoint B received owner approval to proceed. Distributed processing and mode
 GET /decisions/{event_id}/replay recomputes the version-one amount rule from the stored payment and compares its entire decision with the original. An unavailable rule version returns 409. The 13-test suite passed, including replay agreement, discrepancy reporting, preservation of the original, unknown versions and missing IDs.
 
 The counterfactual endpoint GET /decisions/{event_id}/counterfactual?threshold_minor=100 compares a hypothetical USD amount cutoff with the recorded action. The focused unittest passed using Python 3.12, including below/equal/above boundary cases, missing events, invalid thresholds and unchanged history. This is threshold evaluation only. Model-version comparisons and the distributed gates remain open.
+
+### Synthetic data audit
+
+Run `python scenarios.py --count 100 --seed 7 > sample.jsonl` and `python audit_scenarios.py sample.jsonl --as-of 2026-01-04T00:00:00Z`. The audit hashes the complete input and filters records by availability before joining confirmations. Observed 94 valid unique payments, five valid replays, seven invalid deliveries, six unmatched confirmations and seven positive labels among the 94 matched payments. At the January 2 cutoff none of those confirmations were available. All 15 local tests passed. External dataset validation and model evaluation remain open.
