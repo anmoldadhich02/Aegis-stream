@@ -2,6 +2,8 @@
 
 The owner’s December 6 realignment takes precedence over earlier checkpoint numbering. The immediate sequence is B1, B2, B3. Prior approval permits execution. Successful execution determines completion.
 
+**Distributed data engineering foundation: verified on the single-node Linux acceptance profile.** B1, B2 and B3 passed. The next scoped milestone is data science and model evaluation.
+
 | Requirement | Classification | Evidence or acceptance gate |
 |---|---|---|
 | Local contract, deterministic simulator, validation, HTTP API, SQLite decisions, idempotency | Implemented and verified | Existing API and concurrency tests, recorded TCP run |
@@ -9,11 +11,11 @@ The owner’s December 6 realignment takes precedence over earlier checkpoint nu
 | Local decision history, versioned rules, counterfactuals, confirmations | Implemented and verified | Replay and registry lifecycle regression tests |
 | Nine-screen website and local scenario controls | Implemented and verified | Prior browser acceptance on all routes |
 | Distributed telemetry exports and collectors | Implemented but unverified | Kafka and Delta collectors require live services |
-| Original Phase 2 Kafka-backed MVP | Partially implemented | HTTP path works. Live streaming gate outstanding |
+| Original Phase 2 Kafka-backed MVP | Implemented and verified | B1 real Kafka acceptance and local HTTP regressions passed |
 | B1 KRaft broker, producer, consumer, retry, offsets and dead letters | Implemented and verified | GitHub Linux B1 run 47633255413 |
 | B1 runtime acceptance | Implemented and verified | GitHub Linux runner passed; local Docker still unverified |
 | B2 batch and Structured Streaming, event time, watermark, deduplication, windows, behavioural features and recovery | Implemented and verified | Linux run 47633900219 passed Kafka input, watermark rejection, feature and finalized-window assertions, checkpoint restart and SQLite parity |
-| B3 Bronze provenance, canonical Silver, Gold aggregates, late labels, idempotent backfill and quality checks | Not implemented | After B2, create, rerun, query and measure actual Delta tables |
+| B3 Bronze provenance, canonical Silver, Gold aggregates, late labels, idempotent backfill and quality checks | Implemented and verified | B3 run 47635631019 verified seven real Delta tables, recovery, historical correctness and dashboard counts |
 | External data audit, EDA, statistics, feature engineering, model training and evaluation | Partially implemented | Synthetic baselines and held-out amount-band evaluation exist; external validation and trained production model outstanding |
 | Point-in-time ML replay, experiment tracking, trained-model registry, promotion and rollback | Partially implemented | Local rule replay and synthetic experiments exist. Trained-model lifecycle remains outstanding |
 | Orchestration and distributed backfills | Not implemented | Local backfill utility exists |

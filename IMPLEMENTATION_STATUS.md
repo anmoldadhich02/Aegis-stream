@@ -1,6 +1,24 @@
 # AegisStream implementation status
 
-## B2 verified — stopped before B3
+## B3 verified — distributed foundation complete on Linux
+
+Tested implementation f03999b33987a0fd7721ce2c4453ef11e1f14a7a. Inspected the [B3 Linux job log](https://github.com/anmoldadhich02/Aegis-stream/actions/runs/47635631019/job/146038008390). The pre/post regression suite reported 19 passed and one warning in 0.51s and 0.53s respectively. The local pre/post regression suite also passed 19/19. The same implementation passed [B1](https://github.com/anmoldadhich02/Aegis-stream/actions/runs/47635631016), [B2](https://github.com/anmoldadhich02/Aegis-stream/actions/runs/47635630961) and the [browser/MVP workflow](https://github.com/anmoldadhich02/Aegis-stream/actions/runs/47635630946).
+
+| Delta table | Rows | Verified version |
+|---|---:|---:|
+| bronze | 9 | 1 |
+| payments | 3 | 2 |
+| labels | 2 | 1 |
+| quarantine | 3 | 2 |
+| daily | 1 | 3 |
+| hourly | 2 | 3 |
+| training | 3 | 3 |
+
+All nine raw payloads matched the delivered bytes and offsets. The daily reference was 120,700 cents, one review, one confirmed fraud, one confirmed legitimate and one unknown. The earlier Gold version still had two unknowns. The fixture checked a Spark session restart after Bronze capture, a repeated reconciliation, exclusion of later arrivals from account features, an unchanged original decision store, and an expired but valid event retained by Silver. The dashboard API matched time-travel counts at every exported table version. The last completed backfill used Bronze v1.
+
+The acceptance environment used one Kafka broker, one partition per topic, Spark local[2] and single-writer Delta tables. These results cover logical replay and recovery at the tested boundary. Multi-host failure, concurrent writers, large-scale performance and production deployment remain outside this evidence. Stop after B3.
+
+## B1 and B2 verification history
 
 B1 verified on the GitHub Linux runner at c223869415a9eec3e45477efacc57d787b192f61. Independently inspected job 146030430094 in [run 47633255413](https://github.com/anmoldadhich02/Aegis-stream/actions/runs/47633255413). Both regression passes reported 19 passed and one warning. Compose started successfully. The live verifier recorded 106 deliveries, 94 unique accepted payments, 5 valid duplicates, 7 dead letters, 100 labels and committed offsets 40 and 106. Local macOS Docker remains unverified.
 
