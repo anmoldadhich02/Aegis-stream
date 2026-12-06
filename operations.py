@@ -41,6 +41,17 @@ def evidence(conn):
                 result[key] = rows[:100]
         except (OSError,ValueError,AttributeError):
             result["Export status"] = [{"Status":"Cannot read configured operations export"}]
+    snapshot = os.getenv("AEGIS_DELTA_STATS")
+    if snapshot:
+        try:
+            delta = json.loads(Path(snapshot).read_text())
+            tables, runs = delta["Lakehouse tables"], delta["Backfills"]
+            if not isinstance(tables,list) or not isinstance(runs,list):
+                raise ValueError("Invalid Delta statistics")
+            result["Lakehouse tables"] = tables
+            result["Backfills"] = runs + result.get("Backfills",[])
+        except (OSError, ValueError, KeyError, TypeError):
+            result["Export status"] = [{"Status":"Cannot read Delta snapshot"}]
     local_changes = [dict(zip(("Version","Previous","Action","Recorded UTC"),row)) for row in
                      conn.execute("SELECT * FROM rule_changes ORDER BY rowid DESC LIMIT 30")]
     result["Model registry"] = local_changes + result.get("Model registry",[])

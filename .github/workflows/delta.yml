@@ -1,0 +1,35 @@
+name: B3 Kafka to Delta Lake acceptance
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  medallion:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      TZ: UTC
+      SPARK_LOCAL_IP: 127.0.0.1
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17.0.12+7'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11.11'
+      - run: |
+          python -m venv .venv
+          .venv/bin/pip install -r requirements-delta.txt
+          .venv/bin/python -m pytest -q
+      - run: docker compose --profile streaming up -d --wait
+      - name: Delta medallion acceptance
+        run: |
+          source .venv/bin/activate
+          export PYSPARK_PYTHON="$VIRTUAL_ENV/bin/python"
+          export PYTHONPATH="$PWD"
+          export B3_ROOT="$RUNNER_TEMP/b3"
+          spark-submit --master 'local[2]' --conf spark.sql.shuffle.partitions=2 --driver-memory 3g --conf spark.databricks.delta.snapshotPartitions=2 --conf spark.sql.extensions=io.delta.sql.DeltaSparkSessionExtension --conf spark.sql.catalog.spark_catalog=org.apache.spark.sql.delta.catalog.DeltaCatalog --packages io.delta:delta-spark_2.12:3.3.1,org.apache.spark:spark-sql-kafka-0-10_2.12:3.5.5 verify_delta.py
+          python -m pytest -q
+      - if: always()
+        run: docker compose --profile streaming down -v

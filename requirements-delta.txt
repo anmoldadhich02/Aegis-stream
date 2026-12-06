@@ -1,0 +1,2 @@
+-r requirements-spark.txt
+delta-spark==3.3.1
