@@ -26,6 +26,8 @@ jobs:
             python -m offline_ml.experiment evaluate "$source" --cache "$RUNNER_TEMP/data" --output "results/$folder"
           done
           python -m offline_ml.verify results
+          python -m offline_ml.verify_gold
+          python -c 'import json; from pathlib import Path; p=Path("results/external"); print("REPORT_JSON", (p/"evaluation.json").read_text().replace(chr(10),"")); print("EDA_JSON", json.dumps(json.loads((p/"manifest.json").read_text())["eda"]))'
           python -m pytest -q
       - uses: actions/upload-artifact@v4
         with:

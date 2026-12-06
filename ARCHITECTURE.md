@@ -37,3 +37,28 @@ For training, use amount and prior-account features as predictors. Treat fraud a
 ### Reproduce
 
 Start the existing Compose streaming profile and B1 producer. Install requirements-delta.txt in the isolated B2 environment. Use the spark-submit settings from .github/workflows/delta.yml with delta_pipeline.py ROOT API_DATABASE instead of verify_delta.py. ROOT must be persistent and accessible to Spark. Run again against the same root to capture new deliveries and reconcile. For the deterministic acceptance workflow, use verify_delta.py with B3_ROOT pointing to a fresh directory.
+
+## Offline ML evaluation
+
+The optional Python 3.11 environment in requirements-ml.txt reads one of three independent inputs. The external path acquires the ULB/Worldline September 2013 file from TensorFlow’s public mirror. The fixture path generates seeded synthetic observations with 24-hour account history, missing outcomes and four-hour label delay. The Gold path reads the B3 training table at an explicit Delta version and carries its previously computed point-in-time counts and spend into the same pipeline. Three payments in the B3 acceptance fixture are insufficient for model evaluation. Gold requires both classes in every fitting and evaluation window.
+
+Features v1 uses log(1 + amount) and sine/cosine of elapsed daily phase. The external data's phase origin is the first observation. Gold and fixture also use log prior count, log prior spend, and log spending deviation from the prior account mean. Cold-start deviations are missing. Identifiers, future labels, confirmation times, decisions, registry versions and source PCA coordinates are excluded. Training-only median imputation and scaling apply to logistic regression. XGBoost handles missing inputs natively.
+
+Chronological event-time boundaries are at 60% and 80% by row, retaining tied timestamps on one side. Unknown labels and labels maturing after each partition cutoff are excluded. ULB has no confirmation time, so the external run assumes 900 seconds of delay and observes the final partition through its last payment plus 900 seconds. Validation has three ordered subwindows for comparing class weighting, fitting sigmoid calibration and choosing a threshold by simulated cost. Tuning maximizes average precision within each model family. The policy compares both trained candidates and the fixed amount rule using five assumed units per false positive and 100 per missed fraud; ties favor the simpler policy. LightGBM was omitted to avoid adding a second boosted-tree family to a low-dimensional comparison.
+
+Use an isolated environment, install requirements-ml.txt and run both commands from the repository root:
+
+```sh
+python -m offline_ml.experiment train external --cache /tmp/aegis-data --output /tmp/aegis-external
+python -m offline_ml.experiment evaluate external --cache /tmp/aegis-data --output /tmp/aegis-external
+```
+
+Replace external with fixture for the reproducibility check. For a Gold snapshot use gold with --gold /path/to/training --version N for both commands. Each output directory belongs to one source and run. The manifest records the source checksum, splits, missingness, distributions, correlations, hypothesis test, training configuration, versions, seed and artifact digests. Evaluation produces the model comparison, score calibration, amount cohorts, recall intervals, confusion matrices and measured batch inference time per row. Average precision summarizes the precision-recall curve. A binary threshold rule has no probability metrics. For ULB the threshold is 1,000 native amount units; equivalence to the USD serving rule requires currency information the release lacks.
+
+Set AEGIS_ML_REPORT to the absolute path of evaluation.json to display the actual results in the existing ML console. The API reads JSON only. The training environment alone loads trusted local model artifacts. CI uploads plots, reports, model cards and versioned artifacts without raw transaction data.
+
+### Dataset choice
+
+IEEE-CIS offers relative transaction time and richer anonymized features, but the Kaggle competition has separate access terms. PaySim provides simulated mobile-money steps and entities, so it cannot establish real-transaction performance. The ULB release provides actual transaction amounts, elapsed time and fraud labels, an anonymously downloadable mirror and attributed Database Contents License 1.0 terms. It lacks account and merchant identifiers and label receipt times. Public access alone was not used as evidence of an open license.
+
+Sources: https://www.kaggle.com/c/ieee-fraud-detection/rules · https://www.kaggle.com/datasets/ealaxi/paysim1 · https://www.kaggle.com/datasets/mlg-ulb/creditcardfraud · https://github.com/tensorflow/datasets/issues/1749 · https://opendatacommons.org/licenses/dbcl/1-0/

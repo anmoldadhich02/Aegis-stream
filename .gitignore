@@ -4,3 +4,9 @@ __pycache__/
 *.sqlite3*
 dashboard/dist/
 dashboard/node_modules/
+
+# Offline training inputs and locally serialized candidates
+creditcard.csv
+creditcard.part
+results/
+*.joblib
