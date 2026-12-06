@@ -57,6 +57,16 @@ def install_console(app, connect, score):
             experiment_store(conn)
             experiments = [json.loads(row[0]) for row in conn.execute("SELECT result FROM experiments ORDER BY rowid DESC LIMIT 20")]
             operations = evidence(conn)
+            report = None
+            report_path = os.getenv("AEGIS_ML_REPORT")
+            if report_path:
+                try:
+                    with open(report_path,encoding="utf-8") as source:
+                        candidate = json.load(source)
+                    if isinstance(candidate,dict) and all(k in candidate for k in ("metrics","source","splits","limitations")):
+                        report = candidate
+                except (ValueError,OSError):
+                    pass
             labelled, fraud = conn.execute("SELECT count(*),sum(fraud) FROM confirmations").fetchone()
             latency, scored = conn.execute("SELECT avg(elapsed_ms),count(*) FROM scoring").fetchone()
             newest = conn.execute("SELECT max(json_extract(payload,'$.occurred_at')) FROM decisions").fetchone()[0]
@@ -66,7 +76,7 @@ def install_console(app, connect, score):
         now = perf_counter()
         window = [s for s in list(samples) if now-s[0] <= 60]
         durations = sorted(s[2] for s in window)
-        return dict(operations=operations,labelled=labelled,fraud=fraud or 0,mean_score_ms=latency,scored=scored,newest=newest,bands=bands,
+        return dict(ml_evaluation=report,operations=operations,labelled=labelled,fraud=fraud or 0,mean_score_ms=latency,scored=scored,newest=newest,bands=bands,
                     http_ms={str(p):durations[round(p/100*(len(durations)-1))] for p in (50,95,99) if durations},rows=rows,total=total,reviews=reviews,trend=trend[::-1],
                     observed=datetime.now(UTC).isoformat(),query_ms=(now-start)*1000,
                     requests=len(window),errors=sum(s[1]>=400 for s in window),
