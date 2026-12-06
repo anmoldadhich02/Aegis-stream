@@ -33,6 +33,7 @@ def main():
                 browser = playwright.chromium.launch()
                 page = browser.new_page()
                 page.goto(url)
+                page.get_by_role("link", name="Live Transaction Monitor").click()
                 expect(page.get_by_text("Waiting for the first payment.")).to_be_visible()
                 command = [sys.executable, "simulate.py", "--url", url + "/transactions", "--count", "20"]
                 for status in ("201", "200"):

@@ -55,3 +55,5 @@ The owner approved the validated local payment import milestone. All 17 pytest c
 ### Browser acceptance
 
 The live React page displayed its empty state, then automatically showed 13 allow and 7 review decisions after 20 HTTP inserts and 20 replays. The browser investigation on event ending 0014 reproduced its recorded review decision and displayed hypothetical allow at USD 2,000. Verified manually in the in-app browser against Uvicorn. The separate Python Playwright runner remains unexecuted on this host. The broader nine-screen product interface remains in progress.
+
+Nine console routes are now available. Browser checks activated all nine navigation links by keyboard and opened every route at 390px width with no document overflow. A 100-payment dev simulation completed with 94 valid payments. The frontend built successfully and all 17 existing tests passed. Start with AEGIS_DEV_SIMULATION=1 to enable loopback experiments. Kafka/lakehouse metrics, versioned calibrated models, outcome-aware replay, registry history, cloud cost and scaling evidence are outstanding. Experiments and request measurements are process-local.

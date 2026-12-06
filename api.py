@@ -94,6 +94,9 @@ def create_app(database: str) -> FastAPI:
         return {"original": original, "hypothetical_action": action,
                 "threshold_minor": threshold_minor, "changed": action != original.action}
 
+    from console_api import install_console
+    install_console(app, connect, score_usd_amount_v1)
+
     dashboard = Path(__file__).parent / "dashboard" / "dist"
     if dashboard.is_dir():
         app.mount("/", StaticFiles(directory=dashboard, html=True), name="dashboard")
