@@ -41,3 +41,7 @@ Run `python scenarios.py --count 100 --seed 7 > sample.jsonl` and `python audit_
 The owner approved the synthetic audit milestone. The audit now evaluates the deployed baseline rule on matched, available labels. For the 94 labelled synthetic payments it reported 4 true positives, 26 false positives, 3 false negatives and 61 true negatives. Precision and recall are undefined when their respective denominators are zero. All 15 tests passed. These results describe the synthetic fixture only.
 
 The owner approved the single-sample baseline evaluation. Running `python compare_baseline.py` on seeds 7, 17 and 27 generated 1,000 synthetic payments per seed, with 946 labelled and valid per sample. Precision ranged from 6.4% to 11.1% and recall from 48.2% to 60.8%. All 15 existing tests passed. This comparison measures variation under the same synthetic generator. External model validation remains outstanding.
+
+### Local raw landing
+
+Run `python land_raw.py sample.jsonl raw/` to preserve original bytes before parsing. The filename is the SHA-256 digest. On a local filesystem supporting hard links, concurrent retries publish a single complete file and verify existing contents. The focused unittest passed with eight deliveries, malformed input bytes and deliberate corruption. Parquet/Delta conversion and distributed execution are still open.
