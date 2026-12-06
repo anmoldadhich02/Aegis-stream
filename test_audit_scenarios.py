@@ -14,3 +14,8 @@ def test_audit_excludes_future_confirmations(tmp_path):
     assert early["labelled"] == 0 and early["unlabelled"] == 94
     assert late["labelled"] == 94 and late["orphan_labels"] == 6
     assert (late["duplicate_deliveries"], late["invalid_deliveries"]) == (5, 7)
+    assert early["baseline"]["recall"] is None
+    assert early["baseline"]["precision"] is None
+    counts = late["baseline"]
+    assert counts["true_positive"] + counts["false_negative"] == late["fraud_labels"]
+    assert sum(counts[name] for name in ("true_positive", "true_negative", "false_positive", "false_negative")) == 94

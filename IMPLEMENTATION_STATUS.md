@@ -37,3 +37,5 @@ The counterfactual endpoint GET /decisions/{event_id}/counterfactual?threshold_m
 ### Synthetic data audit
 
 Run `python scenarios.py --count 100 --seed 7 > sample.jsonl` and `python audit_scenarios.py sample.jsonl --as-of 2026-01-04T00:00:00Z`. The audit hashes the complete input and filters records by availability before joining confirmations. Observed 94 valid unique payments, five valid replays, seven invalid deliveries, six unmatched confirmations and seven positive labels among the 94 matched payments. At the January 2 cutoff none of those confirmations were available. All 15 local tests passed. External dataset validation and model evaluation remain open.
+
+The owner approved the synthetic audit milestone. The audit now evaluates the deployed baseline rule on matched, available labels. For the 94 labelled synthetic payments it reported 4 true positives, 26 false positives, 3 false negatives and 61 true negatives. Precision and recall are undefined when their respective denominators are zero. All 15 tests passed. These results describe the synthetic fixture only.

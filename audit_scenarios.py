@@ -8,6 +8,7 @@ from uuid import UUID
 
 from pydantic import ValidationError
 
+from api import score_usd_amount_v1
 from events import Transaction
 
 
@@ -51,7 +52,14 @@ def audit(path, cutoff):
             else:
                 raise ValueError("Unknown scenario record kind")
     matched = payments.keys() & labels.keys()
-    return dict(sha256=digest.hexdigest(), cutoff=cutoff.isoformat(),
+    flagged = {key for key in matched if score_usd_amount_v1(payments[key]).action == "review"}
+    positives = {key for key in matched if labels[key]}
+    hits = len(flagged & positives)
+    baseline = dict(true_positive=hits, false_positive=len(flagged - positives),
+                    false_negative=len(positives - flagged), true_negative=len(matched - flagged - positives),
+                    precision=hits / len(flagged) if flagged else None,
+                    recall=hits / len(positives) if positives else None)
+    return dict(baseline=baseline, sha256=digest.hexdigest(), cutoff=cutoff.isoformat(),
                 valid_payments=len(payments), invalid_deliveries=invalid,
                 duplicate_deliveries=duplicates, labelled=len(matched),
                 fraud_labels=sum(labels[key] for key in matched),
