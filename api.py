@@ -1,0 +1,70 @@
+"""Local ingestion adapter and explainable baseline for synthetic USD payments."""
+
+import os
+import sqlite3
+from contextlib import closing
+from datetime import UTC
+from uuid import UUID
+
+from fastapi import FastAPI, HTTPException, Query, Response
+from pydantic import BaseModel
+
+from events import Transaction
+
+
+class Decision(BaseModel):
+    event_id: UUID
+    action: str
+    reason: str
+    rule_version: str = "usd-amount-v1"
+
+
+def score(event: Transaction) -> Decision:
+    review = event.amount_minor >= 100_000
+    return Decision(
+        event_id=event.event_id,
+        action="review" if review else "allow",
+        reason="USD amount at least 1000" if review else "USD amount below 1000",
+    )
+
+
+def create_app(database: str) -> FastAPI:
+    app = FastAPI(title="AegisStream local ingestion")
+
+    def connect():
+        conn = sqlite3.connect(database, timeout=10)
+        conn.execute("""CREATE TABLE IF NOT EXISTS decisions (
+            event_id TEXT PRIMARY KEY, payload TEXT NOT NULL, decision TEXT NOT NULL
+        )""")
+        return conn
+
+    @app.post("/transactions", response_model=Decision)
+    def ingest(event: Transaction, response: Response):
+        utc_event = event.model_copy(update={"occurred_at": event.occurred_at.astimezone(UTC)})
+        payload = utc_event.model_dump_json()
+        key = str(event.event_id)
+        with closing(connect()) as conn, conn:
+            conn.execute("BEGIN IMMEDIATE")
+            stored = conn.execute(
+                "SELECT payload, decision FROM decisions WHERE event_id=?", (key,)
+            ).fetchone()
+            if stored:
+                if stored[0] != payload:
+                    raise HTTPException(409, "Event ID already belongs to another payload")
+                return Decision.model_validate_json(stored[1])
+            decision = score(event)
+            conn.execute("INSERT INTO decisions VALUES (?, ?, ?)",
+                         (key, payload, decision.model_dump_json()))
+            response.status_code = 201
+            return decision
+
+    @app.get("/decisions", response_model=list[Decision])
+    def recent(limit: int = Query(50, ge=1, le=200)):
+        with closing(connect()) as conn:
+            rows = conn.execute("SELECT decision FROM decisions ORDER BY rowid DESC LIMIT ?", (limit,))
+            return [Decision.model_validate_json(row[0]) for row in rows]
+
+    return app
+
+
+app = create_app(os.getenv("AEGIS_DB", "aegis.sqlite3"))
