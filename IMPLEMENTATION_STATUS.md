@@ -10,4 +10,10 @@ The event contract, deterministic simulator, HTTP ingestion adapter, versioned a
 - Uvicorn reached application startup, but the execution sandbox denied localhost socket binding. TCP simulator delivery and live browser rendering remain unverified.
 - Kafka ingestion, external dataset auditing and subsequent distributed processing remain open. The local adapter and synthetic fixtures are the verified path.
 
-See README.md for commands to reproduce the workflow. Continue with browser verification and remaining checkpoint acceptance items before marking Checkpoint A complete.
+Checkpoint A was approved by the project owner on 2026-12-06. The browser workflow has been published; no GitHub Actions run was visible for its introducing commit during this check.
+
+## Checkpoint B — in progress
+
+The first local historical backfill aggregates UTC payment days from the persisted decisions. It reports payment count, total USD minor units and review count. Rebuilding a window includes late arrivals without counting replays twice. All 11 tests passed, including a two-day integration case covering an offset timestamp and repeated one-day backfills.
+
+Run `python daily_metrics.py aegis.sqlite3 2026-01-01 2026-01-02` after ingesting payments. Output columns are UTC date, payment count, amount in cents and review count. Empty days produce no row. The operation takes a SQLite write lock for the duration of the backfill. The local results can serve as a reference for distributed pipeline parity checks. Kafka, Spark and Delta execution remain pending.
