@@ -17,3 +17,7 @@ Checkpoint A was approved by the project owner on 2026-12-06. The browser workfl
 The first local historical backfill aggregates UTC payment days from the persisted decisions. It reports payment count, total USD minor units and review count. Rebuilding a window includes late arrivals without counting replays twice. All 11 tests passed, including a two-day integration case covering an offset timestamp and repeated one-day backfills.
 
 Run `python daily_metrics.py aegis.sqlite3 2026-01-01 2026-01-02` after ingesting payments. Output columns are UTC date, payment count, amount in cents and review count. Empty days produce no row. The operation takes a SQLite write lock for the duration of the backfill. The local results can serve as a reference for distributed pipeline parity checks. Kafka, Spark and Delta execution remain pending.
+
+### TCP integration verification
+
+On a Linux host with Python 3.12.16, Uvicorn accepted the real simulator over localhost TCP. All 20 first deliveries returned 201 and all 20 replay deliveries returned 200. The daily backfill reported 20 payments, 1,506,610 USD cents and seven reviews. This run used installed host dependencies. Browser rendering remains unverified. The host lacked pytest, so the earlier eleven-case suite was not rerun here.
