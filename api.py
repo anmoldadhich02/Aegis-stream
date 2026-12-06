@@ -4,9 +4,11 @@ import os
 import sqlite3
 from contextlib import closing
 from datetime import UTC
+from pathlib import Path
 from uuid import UUID
 
 from fastapi import FastAPI, HTTPException, Query, Response
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from events import Transaction
@@ -64,6 +66,9 @@ def create_app(database: str) -> FastAPI:
             rows = conn.execute("SELECT decision FROM decisions ORDER BY rowid DESC LIMIT ?", (limit,))
             return [Decision.model_validate_json(row[0]) for row in rows]
 
+    dashboard = Path(__file__).parent / "dashboard" / "dist"
+    if dashboard.is_dir():
+        app.mount("/", StaticFiles(directory=dashboard, html=True), name="dashboard")
     return app
 
 
