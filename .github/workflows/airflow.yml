@@ -1,0 +1,26 @@
+name: C1 Airflow orchestration acceptance
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  airflow:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      OMP_NUM_THREADS: 1
+      OPENBLAS_NUM_THREADS: 1
+      MPLBACKEND: Agg
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11.11'
+      - run: |
+          python -m venv .venv
+          .venv/bin/pip install -r requirements-ml.txt
+          .venv/bin/python -m pytest -q
+      - run: |
+          python -m venv .venv-airflow
+          .venv-airflow/bin/pip install -r requirements-airflow.txt --constraint https://raw.githubusercontent.com/apache/airflow/constraints-2.10.4/constraints-3.11.txt
+          AEGIS_PYTHON="$PWD/.venv/bin/python" .venv-airflow/bin/python verify_airflow.py
+          .venv/bin/python -m pytest -q

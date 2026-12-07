@@ -66,3 +66,21 @@ def test_console_ml_report_adapter(tmp_path, monkeypatch):
     assert client.get("/console").json()["ml_evaluation"] == sample
     report_path.write_text("{invalid")
     assert client.get("/console").json()["ml_evaluation"] is None
+
+
+def test_console_airflow_status_adapter(tmp_path, monkeypatch):
+    import json
+    db = str(tmp_path / "airflow_console.db")
+    status_path = tmp_path / "airflow-status.json"
+    sample = {
+        "Airflow DAG runs": [{"DAG": "aegis_ingestion_medallion", "Run ID": "manual__1", "State": "success"}],
+        "Airflow tasks": [{"DAG": "aegis_ingestion_medallion", "Task": "validate_data_quality", "State": "success", "Try": 1}],
+    }
+    status_path.write_text(json.dumps(sample))
+    monkeypatch.setenv("AEGIS_AIRFLOW_STATUS", str(status_path))
+    client = TestClient(create_app(db))
+    ops = client.get("/console").json()["operations"]
+    assert ops["Airflow DAG runs"] == sample["Airflow DAG runs"]
+    assert ops["Airflow tasks"] == sample["Airflow tasks"]
+    status_path.write_text("{bad")
+    assert client.get("/console").json()["operations"]["Airflow status"][0]["Status"].startswith("Cannot read")

@@ -1,6 +1,11 @@
 __pycache__/
 .pytest_cache/
 .venv/
+.venv-*/
+airflow_home/
+mlruns/
+dbt_aegis/target/
+dbt_aegis/logs/
 *.sqlite3*
 dashboard/dist/
 dashboard/node_modules/

@@ -42,3 +42,15 @@ AEGIS_ML_REPORT="$PWD/results/external/evaluation.json" python -m uvicorn api:ap
 ```
 
 Supported `--source` modes are `external` (ULB/Worldline `Time+Amount` causal features), `external-pca` (off-contract `V1–V28` ablation), `fixture` (seeded synthetic account stream), and `gold` (`--gold /path/to/training --version N`). Outputs include `manifest.json`, `evaluation.json`, `MODEL_CARD.md`, `eda.png`, `evaluation.png`, and versioned `.joblib` artifacts. Experimental models are strictly offline and never auto-promoted to live scoring.
+
+## C1 Apache Airflow orchestration
+
+Install Airflow 2.10.4 in an isolated Python 3.11 virtual environment with Airflow constraints and run the live DAG acceptance harness:
+
+```sh
+python3.11 -m venv .venv-airflow
+.venv-airflow/bin/pip install -r requirements-airflow.txt --constraint https://raw.githubusercontent.com/apache/airflow/constraints-2.10.4/constraints-3.11.txt
+AEGIS_PYTHON="$PWD/.venv/bin/python" .venv-airflow/bin/python verify_airflow.py
+```
+
+Set `AEGIS_AIRFLOW_STATUS` to the exported `airflow-status.json` path to surface live DAG run and task-instance history in the Data Engineering Console.

@@ -1,5 +1,17 @@
 # AegisStream implementation status
 
+## C1 Apache Airflow orchestration — verified locally (pending CI push)
+
+- **Environment & DAGs:** Isolated `apache-airflow==2.10.4` (Python 3.11.4, SQLite metadata DB, `SequentialExecutor`, `AIRFLOW__CORE__LOAD_EXAMPLES=False`) invoking existing pipeline components via `AEGIS_PYTHON=.venv/bin/python`.
+- **DAGs implemented (`airflow_dags/aegis_dags.py`, `airflow_dags/tasks.py`):** `aegis_ingestion_medallion`, `aegis_historical_backfill`, and `aegis_ml_offline_pipeline`.
+- **Local acceptance (`verify_airflow.py`):**
+  - `DagBag` loaded all 3 DAGs with zero import errors.
+  - `aegis_ingestion_medallion` (`as_of=2026-01-02T00:00:00Z`) landed SHA-256 JSONL, passed quality audit, imported `94` Silver payments and `7` quarantined rows, recorded `94` immutable API decisions with `0` confirmations before label maturity, and rebuilt `daily_metrics`.
+  - `aegis_historical_backfill` (`airflow dags backfill -s 2026-01-01 -e 2026-01-01 --reset-dagruns --yes`, `as_of=2026-01-04T00:00:00Z`) injected a transient failure in `reconcile_window_labels`, verified automatic Airflow retry recovery (`try_number == 2`, `state == 'success'`), reconciled `94` mature confirmations (skipping 6 orphan confirmations for quarantined deliveries) without altering original decisions, and confirmed identical outputs across a repeated backfill.
+  - `aegis_ml_offline_pipeline` (`source="fixture"`) verified causal feature invariants, trained/evaluated models, produced `drift_status.json` with `promotion_approved=False`, and exported `3` DAG runs and `15` task instances to `airflow-status.json` verified through FastAPI `/console`.
+- **Regression suite:** `21 passed, 1 warning` on both `.venv` (Python 3.11.4) and host Python 3.14; dashboard bundle rebuilt (`dist/app.js` `157.2kb`).
+- **Scope note:** Local/CI acceptance uses single-node SQLite `SequentialExecutor`; distributed multi-worker Celery/Kubernetes executors remain outside C1 scope.
+
 ## Data science and offline ML evaluation — verified locally and on GitHub Actions
 
 ### Recovered Codex baseline (`25a28aaee4fa5ccee2bd8d89dc74c64efb70cfbc`)

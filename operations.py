@@ -6,6 +6,28 @@ from contextlib import closing
 from pathlib import Path
 
 
+def _load_tabular_export(env_var, allowed_keys, error_label):
+    source = os.getenv(env_var)
+    if not source:
+        return {}
+    try:
+        document = json.loads(Path(source).read_text())
+        loaded = {}
+        for key in allowed_keys:
+            if key not in document:
+                continue
+            rows = document.get(key, [])
+            if not isinstance(rows, list) or not all(
+                isinstance(r, dict) and all(isinstance(v, (str, float, int, bool, type(None))) for v in r.values())
+                for r in rows
+            ):
+                raise ValueError("invalid rows")
+            loaded[key] = rows[:100]
+        return loaded
+    except (OSError, ValueError, AttributeError):
+        return {error_label: [{"Status": f"Cannot read configured {error_label.lower()}"}]}
+
+
 def evidence(conn):
     result = {}
     if conn.execute("SELECT 1 FROM sqlite_master WHERE name='backfills'").fetchone():
@@ -30,17 +52,16 @@ def evidence(conn):
             result["Spark processing"] = rows[-30:]
         except (OSError, ValueError):
             result["Spark processing"] = [{"Status":"Cannot read configured Spark progress"}]
-    source = os.getenv("AEGIS_OPERATIONS_EXPORT")
-    if source:
-        try:
-            document = json.loads(Path(source).read_text())
-            for key in ("Kafka consumer lag","Lakehouse tables","Scaling measurements","Cost results","Service health","Model registry"):
-                rows = document.get(key, [])
-                if not isinstance(rows,list) or not all(isinstance(r,dict) and all(isinstance(v,(str,float,int,type(None))) for v in r.values()) for r in rows):
-                    raise ValueError("invalid rows")
-                result[key] = rows[:100]
-        except (OSError,ValueError,AttributeError):
-            result["Export status"] = [{"Status":"Cannot read configured operations export"}]
+    result.update(_load_tabular_export(
+        "AEGIS_OPERATIONS_EXPORT",
+        ("Kafka consumer lag","Lakehouse tables","Scaling measurements","Cost results","Service health","Model registry"),
+        "Export status",
+    ))
+    result.update(_load_tabular_export(
+        "AEGIS_AIRFLOW_STATUS",
+        ("Airflow DAG runs", "Airflow tasks"),
+        "Airflow status",
+    ))
     snapshot = os.getenv("AEGIS_DELTA_STATS")
     if snapshot:
         try:

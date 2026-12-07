@@ -67,6 +67,17 @@ Replace `external` with `external-pca` or `fixture`, or use `gold --gold /path/t
 
 Set `AEGIS_ML_REPORT` to the absolute path of `evaluation.json` to display the actual results in the existing ML console. The API reads JSON only and does not load `.joblib` artifacts or auto-promote experimental models into live scoring. CI uploads plots, reports, model cards, and versioned artifacts without raw transaction data.
 
+## C1 Apache Airflow orchestration
+
+Airflow 2.10.4 runs in an isolated Python 3.11 environment (`requirements-airflow.txt` installed with Airflow's official 3.11 constraints) using SQLite metadata storage and `SequentialExecutor` so orchestration stays lightweight on an 8 GB macOS host and GitHub Linux runners. Tasks invoke AegisStream's existing modules (`scenarios.py`, `land_raw.py`, `audit_scenarios.py`, `import_deliveries.py`, `daily_metrics.py`, `api.py`, `offline_ml.experiment`) through `AEGIS_PYTHON` rather than duplicating pipeline logic or mixing incompatible FastAPI/Airflow dependency trees.
+
+Three DAGs in `airflow_dags/aegis_dags.py` cover the full lifecycle:
+- `aegis_ingestion_medallion`: `generate_and_land_bronze >> validate_data_quality >> bronze_to_silver_import >> reconcile_delayed_labels >> silver_to_gold_backfill >> publish_airflow_evidence` (`trigger_rule="all_done"`).
+- `aegis_historical_backfill`: `@daily` parameterized backfill (`prepare_backfill_window >> reconcile_window_labels >> rebuild_gold_daily_metrics >> verify_backfill_idempotency >> publish_airflow_evidence`) with `retries=2` and idempotent confirmation/daily-metric rebuilds.
+- `aegis_ml_offline_pipeline`: `verify_ml_inputs >> train_and_evaluate_models >> assess_drift_and_gate >> publish_airflow_evidence` (checks causal invariants, runs `offline_ml.experiment`, evaluates KS drift, and writes `drift_status.json` with `promotion_approved=False`).
+
+`export_airflow_status` queries Airflow's `dag_run` and `task_instance` tables and writes `AEGIS_AIRFLOW_STATUS` atomically for the Data Engineering Console in `dashboard/index.jsx`.
+
 ### Dataset choice
 
 IEEE-CIS offers relative transaction time and richer anonymized features, but the Kaggle competition has separate access terms prohibiting unauthenticated automated acquisition. PaySim provides simulated mobile-money steps and entities (CC BY 4.0), so it cannot establish real-transaction performance. The ULB/Worldline release provides actual transaction amounts, elapsed time, and fraud labels, an anonymously downloadable mirror, and attributed Database Contents License 1.0 terms. It lacks account and merchant identifiers and label receipt times. Public access alone was not used as evidence of an open license.
