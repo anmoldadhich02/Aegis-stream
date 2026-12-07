@@ -78,6 +78,15 @@ Three DAGs in `airflow_dags/aegis_dags.py` cover the full lifecycle:
 
 `export_airflow_status` queries Airflow's `dag_run` and `task_instance` tables and writes `AEGIS_AIRFLOW_STATUS` atomically for the Data Engineering Console in `dashboard/index.jsx`.
 
+## C2 dbt Core analytics layer
+
+`dbt_aegis/` uses `dbt-core` (`1.12.8`) and `dbt-duckdb` (`1.11.1`) with DuckDB's `delta` and `json` extensions to query B3 Delta Lake tables (`bronze`, `payments`, `labels`, `quarantine`, `training`) natively via `delta_scan(...)` and offline `evaluation.json` reports via `read_text(...)` without deploying a redundant warehouse server daemon.
+
+- **Staging views (`models/staging/`):** `stg_bronze`, `stg_payments`, `stg_labels`, `stg_quarantine`, `stg_training`, `stg_model_evaluations`.
+- **Intermediate views (`models/intermediate/`):** `int_payment_outcomes` (explicitly preserving `'unknown'` distinct from `'confirmed_legitimate'`) and `int_account_risk_features`.
+- **Analytical marts (`models/marts/`):** incremental `fct_transactions` (`unique_key='event_id'`, `delete+insert` updating delayed confirmations without overwriting original `action`/`rule_version`), incremental `mart_daily_metrics` (`unique_key='period_day'`), `mart_account_risk_summary`, `mart_hourly_metrics`, `mart_fraud_confirmations`, `mart_model_evaluation_history`, and `mart_data_quality`.
+- **Quality & lineage:** 53 schema, uniqueness, non-null, accepted-values, relationship, and singular SQL integrity tests plus `dbt docs generate` (`manifest.json`, `catalog.json`). Setting `AEGIS_DBT_STATUS` surfaces model runs, test results, and lineage in the Data Engineering Console.
+
 ### Dataset choice
 
 IEEE-CIS offers relative transaction time and richer anonymized features, but the Kaggle competition has separate access terms prohibiting unauthenticated automated acquisition. PaySim provides simulated mobile-money steps and entities (CC BY 4.0), so it cannot establish real-transaction performance. The ULB/Worldline release provides actual transaction amounts, elapsed time, and fraud labels, an anonymously downloadable mirror, and attributed Database Contents License 1.0 terms. It lacks account and merchant identifiers and label receipt times. Public access alone was not used as evidence of an open license.

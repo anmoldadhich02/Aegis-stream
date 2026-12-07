@@ -1,0 +1,19 @@
+name: C2 dbt analytics acceptance
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  dbt:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11.11'
+      - run: |
+          python -m venv .venv-dbt
+          .venv-dbt/bin/pip install -r requirements-dbt.txt
+          .venv-dbt/bin/python -m pytest -q
+          .venv-dbt/bin/python verify_dbt.py
+          .venv-dbt/bin/python -m pytest -q

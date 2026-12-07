@@ -1,0 +1,10 @@
+aegis_duckdb:
+  target: dev
+  outputs:
+    dev:
+      type: duckdb
+      path: "{{ env_var('AEGIS_DBT_DB_PATH', '/tmp/aegis_dbt.duckdb') }}"
+      threads: 2
+      extensions:
+        - delta
+        - json

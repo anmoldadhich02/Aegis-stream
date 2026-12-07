@@ -1,6 +1,23 @@
 # AegisStream implementation status
 
-## C1 Apache Airflow orchestration — verified locally (pending CI push)
+## C2 dbt Core analytics engineering — verified locally (pending CI push)
+
+- **Stack:** Isolated `dbt-core==1.12.8`, `dbt-duckdb==1.11.1`, `duckdb==2.0.1` (`delta` + `json` extensions), `deltalake==0.25.5` (`requirements-dbt.txt`) querying B3-schema Delta Lake tables directly via `delta_scan`.
+- **Models & tests (`dbt_aegis/`):** 15 models (`6` staging, `2` intermediate, `7` marts including incremental `fct_transactions` and `mart_daily_metrics`) and `53` schema/singular SQL tests (`unique`, `not_null`, `accepted_values`, `relationships`, `assert_unknown_not_counted_as_legitimate`, `assert_incremental_daily_matches_facts`, `assert_immutable_original_decisions`).
+- **Local acceptance (`verify_dbt.py`):**
+  - Executed two-phase `dbt build` across initial Delta tables (`3` payments, `1` unknown) and an incremental append + delayed confirmation update (`4` payments, `e3` resolved from unknown to confirmed fraud) followed by `dbt docs generate` (`manifest.json`, `catalog.json`).
+  - `DBT_VERIFIED`: `15` models built (`success`), `53` tests passed (`0` failures), `15` lineage nodes, exact DuckDB parity verified against independent Python reference calculations (`daily_rows`, `mart_account_risk_summary`, `mart_fraud_confirmations`, `mart_data_quality`, `mart_model_evaluation_history`), and `AEGIS_DBT_STATUS` `/console` adapter verified.
+- **Regression suite:** `22 passed, 1 warning` across `.venv-dbt`, `.venv`, and host Python 3.14; dashboard bundle rebuilt (`dist/app.js` `157.3kb`).
+
+## C1 Apache Airflow orchestration — verified locally and on GitHub Actions
+
+- **GitHub Actions acceptance on `a2521c1`:**
+  - [C1 Airflow orchestration acceptance run 47786943911](https://github.com/anmoldadhich02/Aegis-stream/actions/runs/47786943911): **Success** (`1m 53s`).
+  - [Offline ML acceptance run 47786943840](https://github.com/anmoldadhich02/Aegis-stream/actions/runs/47786943840): **Success** (`3m 13s`).
+  - [B3 Kafka to Delta Lake acceptance run 47786943770](https://github.com/anmoldadhich02/Aegis-stream/actions/runs/47786943770): **Success** (`2m 46s`).
+  - [B1 live Kafka acceptance run 47786943735](https://github.com/anmoldadhich02/Aegis-stream/actions/runs/47786943735): **Success** (`50s`).
+  - [B2 Kafka to PySpark acceptance run 47786943733](https://github.com/anmoldadhich02/Aegis-stream/actions/runs/47786943733): **Success** (`1m 36s`).
+  - [Local workflow acceptance run 47786943693](https://github.com/anmoldadhich02/Aegis-stream/actions/runs/47786943693): **Success** (`47s`).
 
 - **Environment & DAGs:** Isolated `apache-airflow==2.10.4` (Python 3.11.4, SQLite metadata DB, `SequentialExecutor`, `AIRFLOW__CORE__LOAD_EXAMPLES=False`) invoking existing pipeline components via `AEGIS_PYTHON=.venv/bin/python`.
 - **DAGs implemented (`airflow_dags/aegis_dags.py`, `airflow_dags/tasks.py`):** `aegis_ingestion_medallion`, `aegis_historical_backfill`, and `aegis_ml_offline_pipeline`.

@@ -1,0 +1,26 @@
+version: 2
+
+models:
+  - name: int_payment_outcomes
+    description: "Joined canonical payments, original immutable decisions, prior features, and delayed outcomes."
+    columns:
+      - name: event_id
+        tests: [unique, not_null]
+      - name: outcome_status
+        tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ["confirmed_fraud", "confirmed_legitimate", "unknown"]
+      - name: amount_band
+        tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ["below_500", "500_to_999", "1000_and_above"]
+
+  - name: int_account_risk_features
+    description: "Intermediate per-account payment, review, and outcome aggregates."
+    columns:
+      - name: account_id
+        tests: [unique, not_null]

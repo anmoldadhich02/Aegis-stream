@@ -84,3 +84,23 @@ def test_console_airflow_status_adapter(tmp_path, monkeypatch):
     assert ops["Airflow tasks"] == sample["Airflow tasks"]
     status_path.write_text("{bad")
     assert client.get("/console").json()["operations"]["Airflow status"][0]["Status"].startswith("Cannot read")
+
+
+def test_console_dbt_status_adapter(tmp_path, monkeypatch):
+    import json
+    db = str(tmp_path / "dbt_console.db")
+    status_path = tmp_path / "dbt-status.json"
+    sample = {
+        "dbt models": [{"Name": "fct_transactions", "Status": "success", "Materialization": "incremental"}],
+        "dbt tests": [{"Name": "unique_fct_transactions_event_id", "Status": "pass", "Failures": 0}],
+        "dbt lineage": [{"Model": "fct_transactions", "Depends on": "int_payment_outcomes"}],
+    }
+    status_path.write_text(json.dumps(sample))
+    monkeypatch.setenv("AEGIS_DBT_STATUS", str(status_path))
+    client = TestClient(create_app(db))
+    ops = client.get("/console").json()["operations"]
+    assert ops["dbt models"] == sample["dbt models"]
+    assert ops["dbt tests"] == sample["dbt tests"]
+    assert ops["dbt lineage"] == sample["dbt lineage"]
+    status_path.write_text("{bad")
+    assert client.get("/console").json()["operations"]["dbt status"][0]["Status"].startswith("Cannot read")

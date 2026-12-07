@@ -54,3 +54,15 @@ AEGIS_PYTHON="$PWD/.venv/bin/python" .venv-airflow/bin/python verify_airflow.py
 ```
 
 Set `AEGIS_AIRFLOW_STATUS` to the exported `airflow-status.json` path to surface live DAG run and task-instance history in the Data Engineering Console.
+
+## C2 dbt Core analytics engineering
+
+Install `requirements-dbt.txt` in an isolated Python 3.11 environment to run dbt Core models, tests, and lineage generation directly over Delta Lake tables via DuckDB:
+
+```sh
+python3.11 -m venv .venv-dbt
+.venv-dbt/bin/pip install -r requirements-dbt.txt
+.venv-dbt/bin/python verify_dbt.py
+```
+
+Set `AEGIS_DBT_STATUS` to the exported `dbt-status.json` path to surface model runs, test counts, and lineage in the Data Engineering Console.

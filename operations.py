@@ -62,6 +62,11 @@ def evidence(conn):
         ("Airflow DAG runs", "Airflow tasks"),
         "Airflow status",
     ))
+    result.update(_load_tabular_export(
+        "AEGIS_DBT_STATUS",
+        ("dbt models", "dbt tests", "dbt lineage"),
+        "dbt status",
+    ))
     snapshot = os.getenv("AEGIS_DELTA_STATS")
     if snapshot:
         try:

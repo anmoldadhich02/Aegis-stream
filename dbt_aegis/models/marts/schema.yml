@@ -1,0 +1,73 @@
+version: 2
+
+models:
+  - name: fct_transactions
+    description: "Incremental transaction fact table preserving immutable original decisions and delayed confirmation states."
+    columns:
+      - name: event_id
+        tests: [unique, not_null]
+      - name: account_id
+        tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('mart_account_risk_summary')
+                field: account_id
+      - name: outcome_status
+        tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ["confirmed_fraud", "confirmed_legitimate", "unknown"]
+      - name: decision_outcome
+        tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ["true_positive", "false_positive", "false_negative", "true_negative", "unconfirmed"]
+
+  - name: mart_account_risk_summary
+    description: "Account-level payment volume, review rate, and fraud summary."
+    columns:
+      - name: account_id
+        tests: [unique, not_null]
+      - name: total_payments
+        tests: [not_null]
+
+  - name: mart_daily_metrics
+    description: "Incremental daily UTC transaction, review, and confirmation aggregates."
+    columns:
+      - name: period_day
+        tests: [unique, not_null]
+      - name: payments
+        tests: [not_null]
+
+  - name: mart_hourly_metrics
+    description: "Hourly UTC transaction, review, and confirmation aggregates."
+    columns:
+      - name: period_hour
+        tests: [unique, not_null]
+      - name: payments
+        tests: [not_null]
+
+  - name: mart_fraud_confirmations
+    description: "Overall confirmation coverage, fraud rate, and rule precision/recall."
+    columns:
+      - name: total_payments
+        tests: [not_null]
+
+  - name: mart_model_evaluation_history
+    description: "Historical offline model evaluation comparison mart."
+    columns:
+      - name: model_name
+        tests: [unique, not_null]
+      - name: cost_units
+        tests: [not_null]
+
+  - name: mart_data_quality
+    description: "Medallion data quality metrics across Bronze, Silver, quarantine, and unknown outcomes."
+    columns:
+      - name: bronze_deliveries
+        tests: [not_null]
+      - name: silver_canonical_payments
+        tests: [not_null]

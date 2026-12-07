@@ -1,0 +1,16 @@
+version: 2
+
+sources:
+  - name: delta_medallion
+    description: "B3 Delta Lake Medallion tables read natively via DuckDB delta_scan."
+    tables:
+      - name: bronze
+        description: "Raw Kafka topic deliveries and ingestion metadata."
+      - name: payments
+        description: "Canonical Silver payment events deduplicated by event_id."
+      - name: labels
+        description: "Canonical Silver delayed fraud confirmation envelopes."
+      - name: quarantine
+        description: "Silver invalid schema and conflicting delivery exceptions."
+      - name: training
+        description: "Gold point-in-time feature, original decision, and outcome table."
