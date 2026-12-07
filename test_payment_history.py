@@ -35,3 +35,34 @@ def test_registry_lifecycle(tmp_path):
     stats = client.get("/console").json()
     assert stats["operations"]["Model registry"][0]["Action"]=="Rollback"
     assert len(client.get("/console/archive",params={"before":"2026-01-02"}).json()["rows"])==1
+
+
+def test_console_ml_report_adapter(tmp_path, monkeypatch):
+    import json
+    db = str(tmp_path / "ml_console.db")
+    report_path = tmp_path / "evaluation.json"
+    sample = {
+        "source": "External test",
+        "splits": [{"rows": 100, "fraud": 2}, {"rows": 50, "fraud": 1}, {"rows": 50, "fraud": 1}],
+        "limitations": "Offline only.",
+        "selected": "XGBoost",
+        "metrics": {
+            "XGBoost": {
+                "precision": 0.5,
+                "recall": 1.0,
+                "f1": 0.667,
+                "average_precision": 0.75,
+                "roc_auc": 0.9,
+                "brier": 0.02,
+                "ece": 0.01,
+                "matrix": [[48, 1], [0, 1]],
+                "cost_units": 5,
+            }
+        },
+    }
+    report_path.write_text(json.dumps(sample))
+    monkeypatch.setenv("AEGIS_ML_REPORT", str(report_path))
+    client = TestClient(create_app(db))
+    assert client.get("/console").json()["ml_evaluation"] == sample
+    report_path.write_text("{invalid")
+    assert client.get("/console").json()["ml_evaluation"] is None

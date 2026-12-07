@@ -2,7 +2,7 @@
 
 The owner’s December 6 realignment takes precedence over earlier checkpoint numbering. The immediate sequence is B1, B2, B3. Prior approval permits execution. Successful execution determines completion.
 
-**Distributed data engineering foundation: verified on the single-node Linux acceptance profile.** B1, B2 and B3 passed. The next scoped milestone is data science and model evaluation.
+**Distributed data engineering foundation: verified on the single-node Linux acceptance profile.** B1, B2 and B3 passed. **Data science and offline ML evaluation milestone: implemented and verified locally; pending live GitHub Actions verification on the final commit.** Next milestone: orchestration, experiment tracking, and trained-model registry (Airflow/dbt/MLflow).
 
 | Requirement | Classification | Evidence or acceptance gate |
 |---|---|---|
@@ -16,8 +16,8 @@ The owner’s December 6 realignment takes precedence over earlier checkpoint nu
 | B1 runtime acceptance | Implemented and verified | GitHub Linux runner passed; local Docker still unverified |
 | B2 batch and Structured Streaming, event time, watermark, deduplication, windows, behavioural features and recovery | Implemented and verified | Linux run 47633900219 passed Kafka input, watermark rejection, feature and finalized-window assertions, checkpoint restart and SQLite parity |
 | B3 Bronze provenance, canonical Silver, Gold aggregates, late labels, idempotent backfill and quality checks | Implemented and verified | B3 run 47635631019 verified seven real Delta tables, recovery, historical correctness and dashboard counts |
-| External data audit, EDA, statistics, feature engineering, model training and evaluation | Partially implemented | Synthetic baselines and held-out amount-band evaluation exist; external validation and trained production model outstanding |
-| Point-in-time ML replay, experiment tracking, trained-model registry, promotion and rollback | Partially implemented | Local rule replay and synthetic experiments exist. Trained-model lifecycle remains outstanding |
+| External data audit, EDA, statistics, feature engineering, model training and evaluation | Implemented and verified | SHA-256-pinned ULB dataset (`external` causal Time+Amount & `external-pca` ablation), synthetic `fixture`, and Delta `gold` verified; hypothesis tests, chronological tuning/calibration/PR-thresholding, baselines (`Amount rule`, `Empirical baseline`), LR/XGBoost/LightGBM, error/cohort analysis, model cards, and dashboard display |
+| Point-in-time ML replay, experiment tracking, trained-model registry, promotion and rollback | Partially implemented | Gold Delta versioned reads, manifest digests, local amount-rule registry, and offline model cards exist; MLflow tracking and live ML serving promotion remain pending |
 | Orchestration and distributed backfills | Not implemented | Local backfill utility exists |
 | Observability and service reliability | Partially implemented | Local HTTP/process measurements, regression tests and SQLite rollback probe; distributed recovery outstanding |
 | Benchmarking, scaling and cost analysis | Partially implemented | Local HTTP concurrency measurements; multi-host scale and cloud cost unverified |

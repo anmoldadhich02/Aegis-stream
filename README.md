@@ -30,3 +30,15 @@ For deployment observations set `AEGIS_OPERATIONS_EXPORT` to a local JSON file. 
 Collect observations using `python collect_operations.py operations.json --url http://127.0.0.1:8000/decisions`. This runs 24 requests each at one, two and four concurrent clients. Optional flags include `--hourly-usd` for an estimate at your compute rate, `--kafka BROKER` for consumer-group observations using the installed Kafka CLI, and `--delta TABLE_DIRECTORY` for Delta row counts using deltalake and pyarrow.
 
 For the local registry, `python rule_registry.py aegis.sqlite3 usd-amount-v2` promotes the $1,500 threshold and `python rule_registry.py aegis.sqlite3 rollback` restores the previous version. The ML console displays both events. Every new payment records its serving version, and replay uses the recorded version.
+
+## Offline ML evaluation
+
+Install `requirements-ml.txt` in an isolated Python 3.11 virtual environment and run offline experiments without touching the live scoring service (on macOS without Homebrew `libomp`, set `DYLD_LIBRARY_PATH` to scikit-learn's `.dylibs` folder):
+
+```sh
+python -m offline_ml.experiment train external --cache /tmp/aegis-data --output results/external
+python -m offline_ml.experiment evaluate external --cache /tmp/aegis-data --output results/external
+AEGIS_ML_REPORT="$PWD/results/external/evaluation.json" python -m uvicorn api:app
+```
+
+Supported `--source` modes are `external` (ULB/Worldline `Time+Amount` causal features), `external-pca` (off-contract `V1–V28` ablation), `fixture` (seeded synthetic account stream), and `gold` (`--gold /path/to/training --version N`). Outputs include `manifest.json`, `evaluation.json`, `MODEL_CARD.md`, `eda.png`, `evaluation.png`, and versioned `.joblib` artifacts. Experimental models are strictly offline and never auto-promoted to live scoring.

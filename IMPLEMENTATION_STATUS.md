@@ -1,5 +1,29 @@
 # AegisStream implementation status
 
+## Data science and offline ML evaluation — verified locally (pending final CI push)
+
+### Recovered Codex baseline (`25a28aaee4fa5ccee2bd8d89dc74c64efb70cfbc`)
+- GitHub Actions workflow [Offline ML acceptance run 47668876847](https://github.com/anmoldadhich02/Aegis-stream/actions/runs/47668876847) (`evaluation` job `146143077405`) succeeded on `ubuntu-24.04` and uploaded artifact `offline-evaluation-25a28aaee4fa5ccee2bd8d89dc74c64efb70cfbc` (`253,813` bytes, `sha256:a785b6226811f33138a9d4250e9feee5821003916a526e4ba7b64d577119b138`). GitHub returned HTTP 403 / required login for raw log/artifact downloads from an unauthenticated session.
+- Reproduced `25a28aa` locally in an isolated Python 3.11.4 `.venv` (`requirements-ml.txt`, `DYLD_LIBRARY_PATH=.venv/lib/python3.11/site-packages/sklearn/.dylibs` for macOS OpenMP). Pre-change `pytest -q` passed `19/19`.
+- **Root-cause diagnosis of zero precision/recall on `external` in `25a28aa`:**
+  1. Using only 3 features (`log_amount`, `phase_sin`, `phase_cos`) on ULB (`train` 168,396 rows / 342 frauds; `val` 54,570 rows / 55 frauds; `test` 56,746 rows / 74 frauds) produced weak separation (`Logistic regression` `PR-AUC = 0.00122`, `ROC-AUC = 0.4976`; `XGBoost` `PR-AUC = 0.00302`, `ROC-AUC = 0.7006`).
+  2. Under `5 * FP + 100 * FN`, alerting only beats predicting all-negative when precision exceeds `5 / 105 = 4.76%`. Because conditional fraud probabilities with only 3 features stayed in `[0.0005, 0.0035]`, the Bayes-optimal threshold collapsed to `1.0000000000000002` (`P=0, R=0, F1=0`).
+  3. Splitting the 55-fraud `val` window into three thirds left only 8 frauds in `val_tune`, and a coarse 201-quantile grid skipped the top 0.5% score tail. Ties at `validation_cost = 2200` selected `Logistic regression` by dictionary order despite lower `AP` and `ROC-AUC` than `XGBoost`.
+
+### Completed offline ML milestone (local Apple M2 macOS 27.2.1, Python 3.11.4 & 3.14)
+- **Feature engineering (`decision-features-v2`):** Added strictly causal decision-time features (`phase_sin2`, `phase_cos2`, `is_zero_amount`, `is_small_amount`, `is_round_amount`, `cents_fraction`, and `closed="left"` trailing `global_tx_5m`, `global_tx_1h`, `global_amt_ratio_1h`), verified prefix-causal and label-independent.
+- **Baselines, models, validation & calibration:** Added `EmpiricalAmountPhaseBaseline`, `LightGBM 4.5.0`, expanding chronological inner folds inside `train` for hyperparameter/class-weight tuning, 50/50 chronological `val_cal`/`val_policy` splits, exact `precision_recall_curve` operating points (`cost_optimal`, `f1_optimal`, `capacity_1pct`, `fpr_1pct`), AP/Brier tie-breaking, ECE, Brier Skill Score, cohort/error analysis, hypothesis tests (Mann-Whitney U, micro-amount chi-square, phase-cos chi-square, train-vs-val KS drift), strict RFC 8259 JSON sanitization, end-to-end Gold Delta `train`/`evaluate` verification, and enriched Machine Learning Console rendering in `dashboard/index.jsx` (bundle rebuilt: `dist/app.js` `157.1kb`).
+- **Observed local evaluation results (strictly offline; NOT promoted to live scoring):**
+
+| Run / Mode | Selected Model | Best ML PR-AUC | Best ML ROC-AUC | Cost-Opt P / R / F1 | Top-1% Cap P / R / F1 | Recall@1%FPR | Cost Units (vs Amount Rule) |
+|---|---|---:|---:|---|---|---:|---:|
+| `external` (`Time+Amount`, causal) | `Logistic regression` | `0.0045` (LR) | `0.7118` (LGBM) | `0.000 / 0.000 / 0.000` (LR) | `0.023 / 0.041 / 0.030` (LR) | `0.243` (Emp), `0.041` (LR) | `7,405` (LR) / `7,400` (XGB/LGBM/Emp) vs `9,860` |
+| `external-pca` (`+ V1–V28` ablation) | `XGBoost` | `0.7711` (LGBM) | `0.9830` (XGB) | `0.671 / 0.770 / 0.717` (XGB) | `0.151 / 0.865 / 0.257` (XGB) | `0.865` (LR/XGB/LGBM) | `1,840` (XGB) / `1,680` (LR) vs `9,860` |
+| `fixture` (Synthetic 24h account) | `XGBoost` | `0.2907` (LGBM) | `0.7786` (Emp) | `0.339 / 0.559 / 0.422` (XGB) | `0.375 / 0.044 / 0.079` (XGB) | `0.294` (Emp), `0.044` (XGB) | `3,370` (XGB) / `3,095` (Emp) vs `6,045` |
+
+- **Scientific conclusion:** `external` (`Time + Amount` only) achieves real ranking lift (`ROC-AUC 0.7118`, LR top-1% precision `2.3%` vs `0.13%` base rate, `micro_amount_test` `p = 6.9e-30`), yet still alerts `0` rows under `5:100` cost minimization because without entity/behavioral features (`account_id` or `V1–V28`) no region clears the `4.76%` precision floor. The `external-pca` ablation (`PR-AUC 0.7711`, `ROC-AUC 0.9830`, `81.3%` cost reduction) proves the pipeline performs strongly when behavioral coordinates exist, while remaining off-contract due to unknown PCA fit provenance.
+- **Local checks passed:** `.venv/bin/python -m pytest -q` (`20 passed`), `python3 -m pytest -q` (`20 passed`), `offline_ml.verify` (`ML_VERIFIED`), `offline_ml.verify_gold` (`ML_GOLD_VERIFIED` including 600-row Gold Delta train/evaluate), and FastAPI `/console` + built HTML check.
+
 ## B3 verified — distributed foundation complete on Linux
 
 Tested implementation f03999b33987a0fd7721ce2c4453ef11e1f14a7a. Inspected the [B3 Linux job log](https://github.com/anmoldadhich02/Aegis-stream/actions/runs/47635631019/job/146038008390). The pre/post regression suite reported 19 passed and one warning in 0.51s and 0.53s respectively. The local pre/post regression suite also passed 19/19. The same implementation passed [B1](https://github.com/anmoldadhich02/Aegis-stream/actions/runs/47635631016), [B2](https://github.com/anmoldadhich02/Aegis-stream/actions/runs/47635630961) and the [browser/MVP workflow](https://github.com/anmoldadhich02/Aegis-stream/actions/runs/47635630946).
