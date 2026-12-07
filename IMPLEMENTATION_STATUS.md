@@ -1,6 +1,16 @@
 # AegisStream implementation status
 
-## C3 MLflow tracking, model registry, and drift monitoring — verified locally (pending CI push)
+## C3 MLflow tracking, model registry, and drift monitoring — verified locally and on GitHub Actions
+
+- **GitHub Actions acceptance on `1d246a3` (all 8 workflows green):**
+  - [C3 MLflow MLOps acceptance run 47790406406](https://github.com/anmoldadhich02/Aegis-stream/actions/runs/47790406406): **Success** (`1m 51s`).
+  - [C2 dbt analytics acceptance run 47790406375](https://github.com/anmoldadhich02/Aegis-stream/actions/runs/47790406375): **Success** (`1m 4s`).
+  - [C1 Airflow orchestration acceptance run 47790406413](https://github.com/anmoldadhich02/Aegis-stream/actions/runs/47790406413): **Success** (`2m 6s`).
+  - [Offline ML acceptance run 47790406395](https://github.com/anmoldadhich02/Aegis-stream/actions/runs/47790406395): **Success** (`2m 33s`).
+  - [Local workflow acceptance run 47790406564](https://github.com/anmoldadhich02/Aegis-stream/actions/runs/47790406564): **Success** (`42s`).
+  - [B1 live Kafka acceptance run 47790406415](https://github.com/anmoldadhich02/Aegis-stream/actions/runs/47790406415): **Success** (`50s`).
+  - [B2 Kafka to PySpark acceptance run 47790406452](https://github.com/anmoldadhich02/Aegis-stream/actions/runs/47790406452): **Success** (`1m 31s`).
+  - [B3 Kafka to Delta Lake acceptance run 47790406302](https://github.com/anmoldadhich02/Aegis-stream/actions/runs/47790406302): **Success** (`2m 22s`).
 
 - **Stack:** Isolated `mlflow==2.20.3` + `sqlalchemy==2.0.36` + `requirements-ml.txt` (`requirements-mlflow.txt`) using local SQLite tracking/registry (`mlflow.db`) and `AegisCalibratedModel` PyFunc packaging.
 - **Modules (`mlops/tracking.py`, `mlops/monitoring.py`, `verify_mlflow.py`, `.github/workflows/mlflow.yml`):**

@@ -2,7 +2,7 @@
 
 The owner’s December 6 realignment takes precedence over earlier checkpoint numbering. The immediate sequence is B1, B2, B3. Prior approval permits execution. Successful execution determines completion.
 
-**Distributed data engineering foundation: verified on the single-node Linux acceptance profile.** B1, B2 and B3 passed. **Data science, offline ML evaluation, and orchestration/MLOps foundation (C1 Airflow, C2 dbt, C3 MLflow): implemented and verified locally; pending final C3 GitHub Actions run.** Next milestone: online ML serving integration and cloud/deployment infrastructure (Kubernetes, Terraform, AWS).
+**Distributed data engineering foundation: verified on the single-node Linux acceptance profile.** B1, B2 and B3 passed. **Data science, offline ML evaluation, and orchestration/MLOps foundation (C1 Airflow, C2 dbt, C3 MLflow): implemented and verified locally and on GitHub Actions (`1d246a3`, 8/8 workflows green).** Next milestone: online ML serving integration and cloud/deployment infrastructure (Kubernetes, Terraform, AWS).
 
 | Requirement | Classification | Evidence or acceptance gate |
 |---|---|---|
