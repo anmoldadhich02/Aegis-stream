@@ -1,6 +1,6 @@
 # AegisStream implementation status
 
-## Data science and offline ML evaluation — verified locally (pending final CI push)
+## Data science and offline ML evaluation — verified locally and on GitHub Actions
 
 ### Recovered Codex baseline (`25a28aaee4fa5ccee2bd8d89dc74c64efb70cfbc`)
 - GitHub Actions workflow [Offline ML acceptance run 47668876847](https://github.com/anmoldadhich02/Aegis-stream/actions/runs/47668876847) (`evaluation` job `146143077405`) succeeded on `ubuntu-24.04` and uploaded artifact `offline-evaluation-25a28aaee4fa5ccee2bd8d89dc74c64efb70cfbc` (`253,813` bytes, `sha256:a785b6226811f33138a9d4250e9feee5821003916a526e4ba7b64d577119b138`). GitHub returned HTTP 403 / required login for raw log/artifact downloads from an unauthenticated session.
@@ -10,7 +10,7 @@
   2. Under `5 * FP + 100 * FN`, alerting only beats predicting all-negative when precision exceeds `5 / 105 = 4.76%`. Because conditional fraud probabilities with only 3 features stayed in `[0.0005, 0.0035]`, the Bayes-optimal threshold collapsed to `1.0000000000000002` (`P=0, R=0, F1=0`).
   3. Splitting the 55-fraud `val` window into three thirds left only 8 frauds in `val_tune`, and a coarse 201-quantile grid skipped the top 0.5% score tail. Ties at `validation_cost = 2200` selected `Logistic regression` by dictionary order despite lower `AP` and `ROC-AUC` than `XGBoost`.
 
-### Completed offline ML milestone (local Apple M2 macOS 27.2.1, Python 3.11.4 & 3.14)
+### Completed offline ML milestone (`3fc561b58704cd2b011c1c89dca314dcf10032bb`)
 - **Feature engineering (`decision-features-v2`):** Added strictly causal decision-time features (`phase_sin2`, `phase_cos2`, `is_zero_amount`, `is_small_amount`, `is_round_amount`, `cents_fraction`, and `closed="left"` trailing `global_tx_5m`, `global_tx_1h`, `global_amt_ratio_1h`), verified prefix-causal and label-independent.
 - **Baselines, models, validation & calibration:** Added `EmpiricalAmountPhaseBaseline`, `LightGBM 4.5.0`, expanding chronological inner folds inside `train` for hyperparameter/class-weight tuning, 50/50 chronological `val_cal`/`val_policy` splits, exact `precision_recall_curve` operating points (`cost_optimal`, `f1_optimal`, `capacity_1pct`, `fpr_1pct`), AP/Brier tie-breaking, ECE, Brier Skill Score, cohort/error analysis, hypothesis tests (Mann-Whitney U, micro-amount chi-square, phase-cos chi-square, train-vs-val KS drift), strict RFC 8259 JSON sanitization, end-to-end Gold Delta `train`/`evaluate` verification, and enriched Machine Learning Console rendering in `dashboard/index.jsx` (bundle rebuilt: `dist/app.js` `157.1kb`).
 - **Observed local evaluation results (strictly offline; NOT promoted to live scoring):**
@@ -23,6 +23,12 @@
 
 - **Scientific conclusion:** `external` (`Time + Amount` only) achieves real ranking lift (`ROC-AUC 0.7118`, LR top-1% precision `2.3%` vs `0.13%` base rate, `micro_amount_test` `p = 6.9e-30`), yet still alerts `0` rows under `5:100` cost minimization because without entity/behavioral features (`account_id` or `V1–V28`) no region clears the `4.76%` precision floor. The `external-pca` ablation (`PR-AUC 0.7711`, `ROC-AUC 0.9830`, `81.3%` cost reduction) proves the pipeline performs strongly when behavioral coordinates exist, while remaining off-contract due to unknown PCA fit provenance.
 - **Local checks passed:** `.venv/bin/python -m pytest -q` (`20 passed`), `python3 -m pytest -q` (`20 passed`), `offline_ml.verify` (`ML_VERIFIED`), `offline_ml.verify_gold` (`ML_GOLD_VERIFIED` including 600-row Gold Delta train/evaluate), and FastAPI `/console` + built HTML check.
+- **GitHub Actions acceptance on `3fc561b`:**
+  - [Offline ML acceptance run 47780987942](https://github.com/anmoldadhich02/Aegis-stream/actions/runs/47780987942): **Success** (`3m 23s`), uploaded artifact `offline-evaluation-3fc561b58704cd2b011c1c89dca314dcf10032bb` (`708 KB`, `sha256:1ea91cb0edf8cd7db049318ad527c127353e0b6903be095eab3d4b8d40c4e7db`).
+  - [Local workflow acceptance run 47780988035](https://github.com/anmoldadhich02/Aegis-stream/actions/runs/47780988035): **Success** (`49s`, pytest + Playwright dashboard build/browser verification).
+  - [B1 live Kafka acceptance run 47780988055](https://github.com/anmoldadhich02/Aegis-stream/actions/runs/47780988055): **Success** (`53s`).
+  - [B2 Kafka to PySpark acceptance run 47780988333](https://github.com/anmoldadhich02/Aegis-stream/actions/runs/47780988333): **Success** (`1m 37s`).
+  - [B3 Kafka to Delta Lake acceptance run 47780988172](https://github.com/anmoldadhich02/Aegis-stream/actions/runs/47780988172): **Failed** in step `Delta medallion acceptance` (`not found]` in Spark dependency resolution; B3 pipeline files were unmodified).
 
 ## B3 verified — distributed foundation complete on Linux
 
