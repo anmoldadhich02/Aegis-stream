@@ -1,0 +1,23 @@
+name: C3 MLflow MLOps acceptance
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  mlflow:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      OMP_NUM_THREADS: 1
+      OPENBLAS_NUM_THREADS: 1
+      MPLBACKEND: Agg
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11.11'
+      - run: |
+          python -m venv .venv-mlflow
+          .venv-mlflow/bin/pip install -r requirements-mlflow.txt
+          .venv-mlflow/bin/python -m pytest -q
+          AEGIS_ML_CACHE="$RUNNER_TEMP/ml_cache" .venv-mlflow/bin/python verify_mlflow.py
+          .venv-mlflow/bin/python -m pytest -q

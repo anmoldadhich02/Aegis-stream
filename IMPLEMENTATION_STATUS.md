@@ -1,6 +1,27 @@
 # AegisStream implementation status
 
-## C2 dbt Core analytics engineering — verified locally (pending CI push)
+## C3 MLflow tracking, model registry, and drift monitoring — verified locally (pending CI push)
+
+- **Stack:** Isolated `mlflow==2.20.3` + `sqlalchemy==2.0.36` + `requirements-ml.txt` (`requirements-mlflow.txt`) using local SQLite tracking/registry (`mlflow.db`) and `AegisCalibratedModel` PyFunc packaging.
+- **Modules (`mlops/tracking.py`, `mlops/monitoring.py`, `verify_mlflow.py`, `.github/workflows/mlflow.yml`):**
+  - Pre-defined `PROMOTION_CRITERIA` (`precision >= 0.25`, `recall >= 0.40`, `average_precision >= 0.15`, `ece <= 0.05`, `cost_units < baseline`, live-schema compatibility, SHA-256 + PyFunc parity).
+  - **Local acceptance (`verify_mlflow.py`):**
+    - Logged `external` (`Time+Amount`) experiment -> verified candidate rejection (`version 1`, `gate_status="rejected"`, no `champion` alias).
+    - Logged `fixture` baseline -> verified PyFunc reload prediction parity -> promoted `version 2` to `champion`.
+    - Simulated feature/score drift (`max_feature_psi = 5.5993`) and degraded delayed outcomes -> verified drift alert triggered retraining (`version 3`) with `auto_promoted=False` (`champion` stayed `version 2`).
+    - Promoted challenger `version 4`, executed `rollback_champion` restoring `champion` to `version 2`, exported `mlflow-status.json` (`4` experiments, `4` versions, drift & lifecycle history), verified `/console` parity, and verified live `/transactions` remained on deterministic `usd-amount-v1`.
+- **Regression suite:** `23 passed, 1 warning` across `.venv-mlflow`, `.venv`, and host Python 3.14; dashboard bundle rebuilt (`dist/app.js` `157.5kb`).
+
+## C2 dbt Core analytics engineering — verified locally and on GitHub Actions
+
+- **GitHub Actions acceptance on `8fd0933`:**
+  - [C2 dbt analytics acceptance run 47788729524](https://github.com/anmoldadhich02/Aegis-stream/actions/runs/47788729524): **Success** (`1m 2s`).
+  - [Local workflow acceptance run 47788729503](https://github.com/anmoldadhich02/Aegis-stream/actions/runs/47788729503): **Success** (`42s`).
+  - [B1 live Kafka acceptance run 47788729425](https://github.com/anmoldadhich02/Aegis-stream/actions/runs/47788729425): **Success** (`48s`).
+  - [C1 Airflow orchestration acceptance run 47788729420](https://github.com/anmoldadhich02/Aegis-stream/actions/runs/47788729420): **Success** (`2m 1s`).
+  - [Offline ML acceptance run 47788729419](https://github.com/anmoldadhich02/Aegis-stream/actions/runs/47788729419): **Success** (`2m 32s`).
+  - [B3 Kafka to Delta Lake acceptance run 47788729384](https://github.com/anmoldadhich02/Aegis-stream/actions/runs/47788729384): **Success** (`2m 33s`).
+  - [B2 Kafka to PySpark acceptance run 47788729375](https://github.com/anmoldadhich02/Aegis-stream/actions/runs/47788729375): **Success** (`1m 48s`).
 
 - **Stack:** Isolated `dbt-core==1.12.8`, `dbt-duckdb==1.11.1`, `duckdb==2.0.1` (`delta` + `json` extensions), `deltalake==0.25.5` (`requirements-dbt.txt`) querying B3-schema Delta Lake tables directly via `delta_scan`.
 - **Models & tests (`dbt_aegis/`):** 15 models (`6` staging, `2` intermediate, `7` marts including incremental `fct_transactions` and `mart_daily_metrics`) and `53` schema/singular SQL tests (`unique`, `not_null`, `accepted_values`, `relationships`, `assert_unknown_not_counted_as_legitimate`, `assert_incremental_daily_matches_facts`, `assert_immutable_original_decisions`).

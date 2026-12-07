@@ -67,6 +67,11 @@ def evidence(conn):
         ("dbt models", "dbt tests", "dbt lineage"),
         "dbt status",
     ))
+    result.update(_load_tabular_export(
+        "AEGIS_MLFLOW_STATUS",
+        ("MLflow experiments", "Model versions", "Drift measurements", "Promotion and rollback history"),
+        "MLflow status",
+    ))
     snapshot = os.getenv("AEGIS_DELTA_STATS")
     if snapshot:
         try:

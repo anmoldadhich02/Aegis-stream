@@ -104,3 +104,23 @@ def test_console_dbt_status_adapter(tmp_path, monkeypatch):
     assert ops["dbt lineage"] == sample["dbt lineage"]
     status_path.write_text("{bad")
     assert client.get("/console").json()["operations"]["dbt status"][0]["Status"].startswith("Cannot read")
+
+
+def test_console_mlflow_status_adapter(tmp_path, monkeypatch):
+    import json
+    db = str(tmp_path / "mlflow_console.db")
+    status_path = tmp_path / "mlflow-status.json"
+    sample = {
+        "MLflow experiments": [{"Run ID": "abc12345", "Candidate": "XGBoost", "PR-AUC": 0.269}],
+        "Model versions": [{"Model": "aegis-fraud-offline-candidate", "Version": "v2", "Aliases": "champion"}],
+        "Drift measurements": [{"Max feature": "log_amount", "Max feature PSI": 0.31, "Drift alert": True, "Auto promoted": False}],
+        "Promotion and rollback history": [{"Model": "aegis-fraud-offline-candidate", "Version": "2", "Action": "Rollback"}],
+    }
+    status_path.write_text(json.dumps(sample))
+    monkeypatch.setenv("AEGIS_MLFLOW_STATUS", str(status_path))
+    client = TestClient(create_app(db))
+    ops = client.get("/console").json()["operations"]
+    for key in sample:
+        assert ops[key] == sample[key]
+    status_path.write_text("{bad")
+    assert client.get("/console").json()["operations"]["MLflow status"][0]["Status"].startswith("Cannot read")

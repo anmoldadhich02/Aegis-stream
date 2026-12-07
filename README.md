@@ -66,3 +66,15 @@ python3.11 -m venv .venv-dbt
 ```
 
 Set `AEGIS_DBT_STATUS` to the exported `dbt-status.json` path to surface model runs, test counts, and lineage in the Data Engineering Console.
+
+## C3 MLflow MLOps & drift monitoring
+
+Install `requirements-mlflow.txt` in an isolated Python 3.11 environment and run the MLflow tracking, gate, drift, and rollback acceptance suite:
+
+```sh
+python3.11 -m venv .venv-mlflow
+.venv-mlflow/bin/pip install -r requirements-mlflow.txt
+.venv-mlflow/bin/python verify_mlflow.py
+```
+
+Set `AEGIS_MLFLOW_STATUS` to the exported `mlflow-status.json` path to view MLflow experiments, model versions, drift measurements, and promotion/rollback history in the Machine Learning Console. Live scoring remains strictly on deterministic rules (`usd-amount-v1` / `usd-amount-v2`).
