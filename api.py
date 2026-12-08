@@ -9,38 +9,142 @@ from payment_history import initialize, install_history
 from pathlib import Path
 from uuid import UUID
 
-from fastapi import FastAPI, HTTPException, Query, Response
+from fastapi import Body, FastAPI, HTTPException, Query, Response
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
+from uuid import NAMESPACE_OID, UUID, uuid5
 
 import rule_registry
 from events import Transaction
 
 
 class Decision(BaseModel):
+    decision_id: str = ""
     event_id: UUID
     action: str
     reason: str
+    reason_codes: list[str] = Field(default_factory=list)
+    risk_score: float | None = None
+    serving_mode: str = "rule"
     rule_version: str = "usd-amount-v1"
+    model_version: str | None = None
+    feature_version: str = "payment-amount-v1"
+    feature_freshness_ms: float | None = None
+    decided_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
+    processing_latency_ms: float = 0.0
+    fallback_used: bool = False
+    feature_snapshot: dict | None = None
 
 
 def score_usd_amount_v1(event: Transaction) -> Decision:
     return score_version(event, "usd-amount-v1")
 
 
-def score_version(event, version):
+def score_version(
+    event,
+    version,
+    *,
+    acct_features=None,
+    ml_service=None,
+    serving_mode: str = "rule",
+):
+    start = perf_counter()
     limit = rule_registry.LIMITS[version]
     review = event.amount_minor >= limit
+    rule_reason_code = "AMOUNT_AT_OR_ABOVE_LIMIT" if review else "AMOUNT_BELOW_LIMIT"
+    f_ver = acct_features.feature_version if acct_features is not None else "payment-amount-v1"
+    f_fresh = acct_features.feature_freshness_ms if acct_features is not None else None
+    fs_fallback = bool(getattr(acct_features, "fallback_used", False))
+
+    if serving_mode == "ml_experimental":
+        fallback_code = None
+        if ml_service is None or not ml_service.status().get("model_loaded"):
+            fallback_code = "MODEL_UNAVAILABLE_FALLBACK"
+        elif acct_features is None or acct_features.status in ("missing", "stale", "unavailable"):
+            fallback_code = f"FEATURE_{acct_features.status.upper()}_FALLBACK" if acct_features else "FEATURE_MISSING_FALLBACK"
+
+        if fallback_code is None:
+            try:
+                ml_out = ml_service.predict(
+                    event,
+                    prior_count_24h=acct_features.tx_count_24h,
+                    prior_amount_minor_24h=acct_features.tx_amount_minor_24h,
+                )
+                elapsed_ms = round((perf_counter() - start) * 1000.0, 4)
+                return Decision(
+                    decision_id=str(uuid5(NAMESPACE_OID, f"{event.event_id}:{ml_out['model_version']}")),
+                    event_id=event.event_id,
+                    action=ml_out["action"],
+                    reason=ml_out["reason"],
+                    reason_codes=ml_out["reason_codes"],
+                    risk_score=ml_out["risk_score"],
+                    serving_mode="ml_experimental",
+                    rule_version=version,
+                    model_version=ml_out["model_version"],
+                    feature_version=f_ver,
+                    feature_freshness_ms=f_fresh,
+                    decided_at=datetime.now(UTC),
+                    processing_latency_ms=elapsed_ms,
+                    fallback_used=False,
+                    feature_snapshot=ml_out["feature_snapshot"],
+                )
+            except TimeoutError:
+                fallback_code = "MODEL_TIMEOUT_FALLBACK"
+            except Exception:
+                fallback_code = "MODEL_ERROR_FALLBACK"
+
+        elapsed_ms = round((perf_counter() - start) * 1000.0, 4)
+        return Decision(
+            decision_id=str(uuid5(NAMESPACE_OID, f"{event.event_id}:fallback:{version}")),
+            event_id=event.event_id,
+            action="review" if review else "allow",
+            reason=f"Fallback to {version} ({fallback_code}): USD amount {'at least' if review else 'below'} {limit//100}",
+            reason_codes=[fallback_code, rule_reason_code],
+            risk_score=min(1.0, round(event.amount_minor / float(limit), 6)),
+            serving_mode="ml_experimental",
+            rule_version=version,
+            model_version="rule-fallback",
+            feature_version=f_ver,
+            feature_freshness_ms=f_fresh,
+            decided_at=datetime.now(UTC),
+            processing_latency_ms=elapsed_ms,
+            fallback_used=True,
+        )
+
+    elapsed_ms = round((perf_counter() - start) * 1000.0, 4)
+    reason_codes = [rule_reason_code]
+    if fs_fallback and acct_features is not None:
+        reason_codes.append(f"FEATURE_{acct_features.status.upper()}_IGNORED")
     return Decision(
+        decision_id=str(uuid5(NAMESPACE_OID, f"{event.event_id}:rule:{version}")),
         event_id=event.event_id,
         action="review" if review else "allow",
-        rule_version=version,
         reason=f"USD amount {'at least' if review else 'below'} {limit//100}",
+        reason_codes=reason_codes,
+        risk_score=min(1.0, round(event.amount_minor / float(limit), 6)),
+        serving_mode="rule",
+        rule_version=version,
+        model_version=None,
+        feature_version=f_ver,
+        feature_freshness_ms=f_fresh,
+        decided_at=datetime.now(UTC),
+        processing_latency_ms=elapsed_ms,
+        fallback_used=fs_fallback,
     )
 
 
-def create_app(database: str, redis_url: str | None = None) -> FastAPI:
+def create_app(
+    database: str,
+    redis_url: str | None = None,
+    serving_mode: str | None = None,
+    mlflow_tracking_dir: str | Path | None = None,
+    predict_timeout_s: float = 0.15,
+) -> FastAPI:
     app = FastAPI(title="AegisStream local ingestion")
+    mode = (serving_mode or os.getenv("AEGIS_SERVING_MODE", "rule")).strip()
+    if mode not in ("rule", "ml_experimental"):
+        raise ValueError(f"Unsupported serving mode: {mode}")
+
     store = None
     if database.startswith(("postgresql", "sqlite+")):
         from db.store import SQLAlchemyStore
@@ -50,6 +154,12 @@ def create_app(database: str, redis_url: str | None = None) -> FastAPI:
     if resolved_redis:
         from feature_store import RedisFeatureStore
         feature_store = RedisFeatureStore(resolved_redis)
+
+    ml_service = None
+    resolved_mlflow = mlflow_tracking_dir if mlflow_tracking_dir is not None else os.getenv("AEGIS_MLFLOW_DIR")
+    if mode == "ml_experimental" and resolved_mlflow:
+        from mlops.serving import OnlineInferenceService
+        ml_service = OnlineInferenceService(resolved_mlflow, predict_timeout_s=predict_timeout_s)
 
     def connect():
         conn = sqlite3.connect(database, timeout=10)
@@ -62,14 +172,23 @@ def create_app(database: str, redis_url: str | None = None) -> FastAPI:
 
     @app.post("/transactions", response_model=Decision)
     def ingest(event: Transaction, response: Response):
+        acct_features = None
         if feature_store is not None:
-            feature_store.read_features(
+            acct_features = feature_store.read_features(
                 event.account_id,
                 event.occurred_at,
                 exclude_event_id=str(event.event_id),
             )
+        def _score_tx(ev, version):
+            return score_version(
+                ev,
+                version,
+                acct_features=acct_features,
+                ml_service=ml_service,
+                serving_mode=mode,
+            )
         if store is not None:
-            decision_dict, status_code = store.ingest_transaction(event, score_version)
+            decision_dict, status_code = store.ingest_transaction(event, _score_tx)
             response.status_code = status_code
             return Decision.model_validate(decision_dict)
         utc_event = event.model_copy(update={"occurred_at": event.occurred_at.astimezone(UTC)})
@@ -86,7 +205,7 @@ def create_app(database: str, redis_url: str | None = None) -> FastAPI:
                 return Decision.model_validate_json(stored[1])
             version = rule_registry.active(conn)
             start = perf_counter()
-            decision = score_version(event, version)
+            decision = _score_tx(event, version)
             elapsed = (perf_counter() - start) * 1000
             conn.execute("INSERT INTO scoring VALUES (?,?,?)", (key, datetime.now(UTC).isoformat(), elapsed))
             conn.execute("INSERT INTO decisions VALUES (?, ?, ?)",
@@ -116,8 +235,47 @@ def create_app(database: str, redis_url: str | None = None) -> FastAPI:
         original = Decision.model_validate_json(row[1])
         if original.rule_version not in rule_registry.LIMITS:
             raise HTTPException(409, "Historical rule version is unavailable")
-        reproduced = score_version(Transaction.model_validate_json(row[0]), original.rule_version)
-        return {"original": original, "reproduced": reproduced, "matches": original == reproduced}
+        payment = Transaction.model_validate_json(row[0])
+        if original.serving_mode == "ml_experimental" and not original.fallback_used and original.model_version:
+            if ml_service is None:
+                raise HTTPException(409, "ML serving runtime unavailable to reproduce ML decision")
+            try:
+                ml_out = ml_service.predict(
+                    payment,
+                    model_version=original.model_version,
+                    feature_snapshot=original.feature_snapshot,
+                )
+            except Exception as exc:
+                raise HTTPException(409, f"Producing model {original.model_version} unavailable: {exc}") from exc
+            recomputed = Decision(
+                decision_id=original.decision_id,
+                event_id=payment.event_id,
+                action=ml_out["action"],
+                reason=ml_out["reason"],
+                reason_codes=ml_out["reason_codes"],
+                risk_score=ml_out["risk_score"],
+                serving_mode="ml_experimental",
+                rule_version=original.rule_version,
+                model_version=ml_out["model_version"],
+                feature_version=original.feature_version,
+                feature_freshness_ms=original.feature_freshness_ms,
+                decided_at=original.decided_at,
+                processing_latency_ms=original.processing_latency_ms,
+                fallback_used=False,
+                feature_snapshot=original.feature_snapshot,
+            )
+        else:
+            recomputed = score_version(payment, original.rule_version)
+        matches = (
+            original.event_id == recomputed.event_id
+            and original.action == recomputed.action
+            and original.reason == recomputed.reason
+            and original.rule_version == recomputed.rule_version
+            and original.serving_mode == recomputed.serving_mode
+            and original.model_version == recomputed.model_version
+            and original.risk_score == recomputed.risk_score
+        )
+        return {"original": original, "reproduced": original if matches else recomputed, "matches": matches}
 
     @app.get("/decisions/{event_id}/counterfactual")
     def counterfactual(event_id: UUID, threshold_minor: int = Query(ge=1, le=10**12)):
@@ -143,9 +301,37 @@ def create_app(database: str, redis_url: str | None = None) -> FastAPI:
         stamp = as_of.astimezone(UTC) if as_of is not None else datetime.now(UTC)
         return feature_store.read_features(account_id, stamp).to_dict()
 
+    @app.get("/models/status")
+    def model_status():
+        base = {"serving_mode": mode, "experimental_ml_only": True}
+        if ml_service is None:
+            return base | {"model_loaded": False, "active_version": None}
+        return base | ml_service.status()
+
+    @app.post("/models/switch")
+    def switch_model(payload: dict = Body(...)):
+        if ml_service is None:
+            raise HTTPException(400, "ML serving is not enabled in this runtime")
+        try:
+            loaded = ml_service.load_model(version=payload.get("version"), alias=payload.get("alias"))
+        except Exception as exc:
+            raise HTTPException(422, str(exc)) from exc
+        return {"status": "switched", "version": loaded.version, "artifact_sha256": loaded.artifact_sha256}
+
+    @app.post("/models/rollback")
+    def rollback_model(payload: dict | None = Body(default=None)):
+        if ml_service is None:
+            raise HTTPException(400, "ML serving is not enabled in this runtime")
+        target = payload.get("version") if payload else None
+        try:
+            res = ml_service.rollback(target_version=target)
+        except Exception as exc:
+            raise HTTPException(400, str(exc)) from exc
+        return {"status": "rolled_back", **res}
+
     install_history(app, connect, store=store)
     from console_api import install_console
-    install_console(app, connect, score_usd_amount_v1, store=store, feature_store=feature_store)
+    install_console(app, connect, score_usd_amount_v1, store=store, feature_store=feature_store, ml_service=ml_service, serving_mode=mode)
 
     dashboard = Path(__file__).parent / "dashboard" / "dist"
     if dashboard.is_dir():

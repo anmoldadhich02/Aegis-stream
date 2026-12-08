@@ -1,0 +1,29 @@
+name: D3 online ML inference acceptance
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  online-ml:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      OMP_NUM_THREADS: 1
+      OPENBLAS_NUM_THREADS: 1
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11.11'
+      - run: |
+          python -m venv .venv-online-ml
+          .venv-online-ml/bin/pip install -r requirements-serving.txt -r requirements-mlflow.txt
+          .venv-online-ml/bin/python -m pytest -q
+      - run: docker compose --profile features up -d --wait
+      - run: |
+          AEGIS_REDIS_URL="redis://127.0.0.1:6379/0" \
+          .venv-online-ml/bin/python verify_online_ml.py
+          .venv-online-ml/bin/python -m pytest -q
+      - if: failure()
+        run: docker compose --profile features logs --tail 100
+      - if: always()
+        run: docker compose --profile features down -v
