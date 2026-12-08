@@ -7,6 +7,7 @@ from pathlib import Path
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
+import time
 
 from fastapi.testclient import TestClient
 from sqlalchemy import text
@@ -101,6 +102,11 @@ def _verify_store_behavior(db_url: str, restart_cmd: list[str] | None = None):
     # 6. Database restart & persistence verification (when Compose restart command is provided).
     if restart_cmd:
         subprocess.run(restart_cmd, cwd=str(REPO_ROOT), check=True)
+        deadline = time.monotonic() + 30.0
+        while not SQLAlchemyStore(db_url).health_check():
+            if time.monotonic() > deadline:
+                raise TimeoutError("PostgreSQL did not accept TCP connections after restart")
+            time.sleep(0.5)
     restarted_client = TestClient(create_app(db_url))
     console = restarted_client.get("/console").json()
     assert console["total"] == 3 and console["reviews"] == 1 and console["labelled"] == 1 and console["fraud"] == 1
