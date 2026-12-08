@@ -77,4 +77,26 @@ python3.11 -m venv .venv-mlflow
 .venv-mlflow/bin/python verify_mlflow.py
 ```
 
-Set `AEGIS_MLFLOW_STATUS` to the exported `mlflow-status.json` path to view MLflow experiments, model versions, drift measurements, and promotion/rollback history in the Machine Learning Console. Live scoring remains strictly on deterministic rules (`usd-amount-v1` / `usd-amount-v2`).
+Set `AEGIS_MLFLOW_STATUS` to the exported `mlflow-status.json` path to view MLflow experiments, model versions, drift measurements, and promotion/rollback history in the Machine Learning Console. Live scoring remains strictly on deterministic rules (`usd-amount-v1` / `usd-amount-v2`) unless experimental ML synthetic mode is explicitly enabled.
+
+## D1–D5 PostgreSQL, Redis, online ML & benchmarks
+
+Run the optional serving stack (PostgreSQL 16 + Alembic, Redis 7.4 online feature store, and optional synthetic-only MLflow scoring / shadow evaluation) using `requirements-serving.txt` and `compose.yaml`:
+
+```sh
+docker compose --profile storage --profile features up -d --wait
+python3.11 -m venv .venv-serving
+.venv-serving/bin/pip install -r requirements-serving.txt -r requirements-mlflow.txt
+AEGIS_DB_URL="postgresql+psycopg://aegis:aegis_dev_password@127.0.0.1:5432/aegis" alembic upgrade head
+AEGIS_DB_URL="postgresql+psycopg://aegis:aegis_dev_password@127.0.0.1:5432/aegis" \
+AEGIS_REDIS_URL="redis://127.0.0.1:6379/0" \
+.venv-serving/bin/python -m uvicorn api:app
+```
+
+Verification and controlled benchmark scripts (local SQLite/MLflow fallbacks run when Docker backing services are not attached):
+
+- **D1 PostgreSQL + Alembic + SQLite migration parity:** `.venv-serving/bin/python verify_postgres.py` (migrate legacy SQLite with `python -m db.migrate_sqlite aegis.sqlite3 "$AEGIS_DB_URL"`).
+- **D2 Redis online feature store:** `.venv-serving/bin/python verify_redis.py` (and `spark_pipeline.py ROOT --redis-url "$AEGIS_REDIS_URL"`).
+- **D3 Experimental synthetic ML serving:** set `AEGIS_SERVING_MODE=ml_experimental` and `AEGIS_MLFLOW_DIR=/path/to/mlflow` (blocks rejected/unverified external models and off-contract PCA artifacts; verified by `verify_online_ml.py`).
+- **D4 Shadow evaluation & E2E serving:** set `AEGIS_SHADOW_MODE=1` alongside default `AEGIS_SERVING_MODE=rule` (`GET /models/shadow`; verified across Kafka, PySpark, Delta, Redis, PostgreSQL, MLflow, and Dashboard via `verify_e2e_serving.py`).
+- **D5 Controlled single-node benchmarks:** `.venv-serving/bin/python benchmark_serving.py --count 150 --warmup 25 --output benchmarks/d5_local_baseline.json`.

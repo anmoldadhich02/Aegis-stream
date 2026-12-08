@@ -1,5 +1,37 @@
 # AegisStream implementation status
 
+## D1–D5 Online serving integration, Redis, PostgreSQL & benchmarks — verified locally and on GitHub Actions
+
+- **Full-suite CI verification across all 12 workflows (`b815667`, 12/12 green) and D5 benchmark (`a174df8`, `48033492029` green):**
+  - [D4 end-to-end serving integration acceptance run 48032689718](https://github.com/anmoldadhich02/Aegis-stream/actions/runs/48032689718) (`b815667`): **Success** (`3m 17s`). *(Note: earlier run `48033492390` hit a transient Spark Maven Central `not found]` flake; `.github/workflows/serving_e2e.yml` now retries `spark-submit` package resolution once.)*
+  - [D5 serving latency benchmark run 48033492029](https://github.com/anmoldadhich02/Aegis-stream/actions/runs/48033492029) (`a174df8`): **Success** (`1m 37s`).
+  - [D3 online ML inference acceptance run 48032689546](https://github.com/anmoldadhich02/Aegis-stream/actions/runs/48032689546) (`b815667`): **Success** (`1m 36s`).
+  - [D2 Redis online feature store acceptance run 48032689624](https://github.com/anmoldadhich02/Aegis-stream/actions/runs/48032689624) (`b815667`): **Success** (`56s`).
+  - [D1 PostgreSQL persistence acceptance run 48032689620](https://github.com/anmoldadhich02/Aegis-stream/actions/runs/48032689620) (`b815667`): **Success** (`59s`).
+  - Also verified green on `b815667`: `B1` (`48032689454`, `51s`), `B2` (`48032689455`, `1m 27s`), `B3` (`48032689619`, `2m 28s`), `C1` (`48032689273`, `1m 56s`), `C2` (`48032689444`, `1m 16s`), `C3` (`48032689492`, `1m 54s`), `Offline ML` (`48032689540`, `2m 38s`), and `Local acceptance` (`48032689395`, `55s`).
+
+- **D1 PostgreSQL (`db/`, `alembic/`, `verify_postgres.py`, `.github/workflows/postgres.yml`):**
+  - Alembic migrations (`0001_initial_schema`, `0002_shadow_and_telemetry`), `SQLAlchemyStore` (`QueuePool`, parameterized queries, parent `TransactionRecord` flush before child FK writes, SQLite `PRAGMA foreign_keys=ON`), concurrent 8-thread duplicate race recovery, rollback safety, PostgreSQL `16-alpine` container restart persistence, and idempotent SQLite→PostgreSQL migration parity verified (`POSTGRES_VERIFIED`).
+- **D2 Redis Feature Store (`feature_store.py`, `spark_pipeline.sync_features_to_redis`, `verify_redis.py`, `.github/workflows/redis.yml`):**
+  - Live `redis:7.4-alpine` (`--appendonly yes --appendfsync everysec`) verified `1h`/`24h`/`7d` causal rolling windows, future-leakage exclusion, Lua atomic deduplication & monotonic `(occurred_ms, kafka_offset)` stale/out-of-order rejection, TTL expiry (`ttl_seconds=2`), `feature_processing_delay_ms` vs `redis_read_ms` separation, AOF restart recovery (`>1.2s` flush wait), and graceful API degradation on Redis outage.
+- **D3 Online ML Inference (`mlops/serving.py`, `api.py`, `verify_online_ml.py`, `.github/workflows/online_ml.yml`):**
+  - Enforced explicit `rule` default vs `ml_experimental` synthetic-only mode; rejected `external` and off-contract candidates; verified SHA-256 artifact corruption blocking (`ArtifactIntegrityError`), schema validation (`SchemaValidationError`), timeout fallback (`MODEL_TIMEOUT_FALLBACK`), missing/stale Redis fallback, live XGBoost inference + replay lineage after switching versions, and champion rollback.
+- **D4 End-to-End Integration (`verify_e2e_serving.py`, `delta_pipeline.py`, `.github/workflows/serving_e2e.yml`):**
+  - Verified full flow in one run: Kafka deliveries → Spark/Delta Medallion (`bronze`, `payments`, `labels`, `quarantine`, `daily`, `hourly`, `training`) → `sync_features_to_redis` → FastAPI `rule` + isolated `shadow_mode` (`shadow_predictions` in Postgres, resilient to Redis outage) → `ml_experimental` + replay/rollback → PostgreSQL + `/console` UI telemetry (`dist/app.js` `158.7kb`).
+- **D5 Controlled Single-Node Benchmarks (`benchmark_serving.py`, `benchmarks/d5_local_baseline.json`, `benchmarks/d5_ci_linux_48033492029.json`):**
+  - Measured on `150` requests after `25` warm-up passes (single-node in-process `TestClient` + Docker Compose stores; NOT multi-host distributed throughput):
+
+| Scenario | Environment | p50 (ms) | p95 (ms) | p99 (ms) | RPS | Error Rate | Cache Hit Rate |
+|---|---|---:|---:|---:|---:|---:|---:|
+| `rule_sqlite` | Apple Silicon `arm64` macOS | `2.5774` | `4.3522` | `5.1265` | `352.32` | `0.0` | `—` |
+| `ml_predict_isolated` (`XGBoost`) | Apple Silicon `arm64` macOS | `1.5418` | `4.8258` | `6.7428` | `477.81` | `0.0` | `—` |
+| `ml_predict_isolated` (`XGBoost`) | Linux `ubuntu-24.04` (`48033492029`) | `1.1629` | `1.3858` | `1.5227` | `840.48` | `0.0` | `—` |
+| `redis_feature_read_hit` | Linux `ubuntu-24.04` Redis `7.4` | `0.105` | `0.1397` | `0.1516` | `8534.16` | `0.0` | `1.0` |
+| `rule_postgres_redis` | Linux `ubuntu-24.04` PG16 + Redis | `5.455` | `5.8996` | `6.0215` | `181.18` | `0.0` | `1.0` |
+| `ml_experimental_postgres_redis` | Linux `ubuntu-24.04` PG16 + Redis + XGB | `7.4075` | `7.5683` | `7.6774` | `135.51` | `0.0` | `1.0` |
+| `rule_shadow_postgres_redis` | Linux `ubuntu-24.04` PG16 + Redis + Shadow XGB | `8.3843` | `8.8353` | `10.8963` | `119.89` | `0.0` | `1.0` |
+| `concurrent_4w_ml_postgres_redis` | Linux `ubuntu-24.04` (4 worker threads) | `31.6215` | `39.0437` | `44.9988` | `122.83` | `0.0` | `1.0` |
+
 ## C3 MLflow tracking, model registry, and drift monitoring — verified locally and on GitHub Actions
 
 - **GitHub Actions acceptance on `1d246a3` (all 8 workflows green):**

@@ -38,7 +38,13 @@ jobs:
           export AEGIS_DB_URL="postgresql+psycopg://aegis:aegis_dev_password@127.0.0.1:5432/aegis"
           export AEGIS_REDIS_URL="redis://127.0.0.1:6379/0"
           export AEGIS_E2E_KAFKA=1
-          spark-submit --master 'local[2]' --conf spark.sql.shuffle.partitions=2 --driver-memory 2g --conf spark.databricks.delta.snapshotPartitions=2 --conf spark.sql.extensions=io.delta.sql.DeltaSparkSessionExtension --conf spark.sql.catalog.spark_catalog=org.apache.spark.sql.delta.catalog.DeltaCatalog --packages io.delta:delta-spark_2.12:3.3.1,org.apache.spark:spark-sql-kafka-0-10_2.12:3.5.5 verify_e2e_serving.py
+          for attempt in 1 2; do
+            if spark-submit --master 'local[2]' --conf spark.sql.shuffle.partitions=2 --driver-memory 2g --conf spark.databricks.delta.snapshotPartitions=2 --conf spark.sql.extensions=io.delta.sql.DeltaSparkSessionExtension --conf spark.sql.catalog.spark_catalog=org.apache.spark.sql.delta.catalog.DeltaCatalog --packages io.delta:delta-spark_2.12:3.3.1,org.apache.spark:spark-sql-kafka-0-10_2.12:3.5.5 verify_e2e_serving.py; then
+              break
+            fi
+            [ "$attempt" -lt 2 ] || exit 1
+            sleep 5
+          done
           python -m pytest -q
       - if: failure()
         run: docker compose --profile streaming --profile storage --profile features logs --tail 80

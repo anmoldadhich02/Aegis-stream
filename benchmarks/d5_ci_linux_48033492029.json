@@ -1,0 +1,17 @@
+{
+  "run_id": 48033492029,
+  "run_url": "https://github.com/anmoldadhich02/Aegis-stream/actions/runs/48033492029",
+  "commit": "a174df8acbb7c82ab711a5b952c5cbe69fed2ec7",
+  "env": "Linux-7.0.0-1018-aws-x86_64-with-glibc2.39",
+  "pg": true,
+  "redis": true,
+  "results": [
+    {"name": "rule_sqlite", "p50_ms": 3.682, "p95_ms": 3.9379, "p99_ms": 4.1111, "rps": 268.68, "err": 0.0, "hit": 0.0},
+    {"name": "ml_predict_isolated", "p50_ms": 1.1629, "p95_ms": 1.3858, "p99_ms": 1.5227, "rps": 840.48, "err": 0.0, "hit": null},
+    {"name": "redis_feature_read_hit", "p50_ms": 0.105, "p95_ms": 0.1397, "p99_ms": 0.1516, "rps": 8534.16, "err": 0.0, "hit": null},
+    {"name": "rule_postgres_redis", "p50_ms": 5.455, "p95_ms": 5.8996, "p99_ms": 6.0215, "rps": 181.18, "err": 0.0, "hit": 1.0},
+    {"name": "ml_experimental_postgres_redis", "p50_ms": 7.4075, "p95_ms": 7.5683, "p99_ms": 7.6774, "rps": 135.51, "err": 0.0, "hit": 1.0},
+    {"name": "rule_shadow_postgres_redis", "p50_ms": 8.3843, "p95_ms": 8.8353, "p99_ms": 10.8963, "rps": 119.89, "err": 0.0, "hit": 1.0},
+    {"name": "concurrent_4w_ml_postgres_redis", "p50_ms": 31.6215, "p95_ms": 39.0437, "p99_ms": 44.9988, "rps": 122.83, "err": 0.0, "hit": 1.0}
+  ]
+}

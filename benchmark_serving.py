@@ -143,8 +143,8 @@ def run_benchmarks(count: int = 120, warmup: int = 20, output: Path | None = Non
 
         scenarios: list[dict] = []
 
-        # 1. Baseline rule + SQLite
-        sq_client = TestClient(create_app(str(tmp / "bench_rule.db")))
+        # 1. Baseline rule + SQLite (explicitly isolate from AEGIS_REDIS_URL)
+        sq_client = TestClient(create_app(str(tmp / "bench_rule.db"), redis_url=""))
         scenarios.append(_run_http_benchmark(sq_client, name="rule_sqlite", acct_id="acct-bench", warmup=warmup, count=count))
 
         # 2. Direct ML service inference benchmark (isolated model predict loop)
