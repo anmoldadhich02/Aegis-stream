@@ -17,7 +17,7 @@ from events import Transaction
 from scenarios import generate
 
 
-def install_console(app, connect, score, store=None):
+def install_console(app, connect, score, store=None, feature_store=None):
     samples = deque(maxlen=1000)
     def experiment_store(conn):
         conn.execute("CREATE TABLE IF NOT EXISTS experiments (result TEXT NOT NULL)")
@@ -89,8 +89,12 @@ def install_console(app, connect, score, store=None):
         now = perf_counter()
         window = [s for s in list(samples) if now-s[0] <= 60]
         durations = sorted(s[2] for s in window)
+        fs_backend = "Redis" if feature_store is not None else "Disabled"
+        fs_online = feature_store.health_check() if feature_store is not None else False
+        fs_metrics = feature_store.metrics() if feature_store is not None else None
         return dict(ml_evaluation=report,operations=operations,labelled=labelled,fraud=fraud or 0,mean_score_ms=latency,scored=scored,newest=newest,bands=bands,
                     storage_backend=storage_backend,storage_online=storage_online,
+                    feature_store_backend=fs_backend,feature_store_online=fs_online,feature_store_metrics=fs_metrics,
                     http_ms={str(p):durations[round(p/100*(len(durations)-1))] for p in (50,95,99) if durations},rows=rows,total=total,reviews=reviews,trend=trend[::-1],
                     observed=datetime.now(UTC).isoformat(),query_ms=(now-start)*1000,
                     requests=len(window),errors=sum(s[1]>=400 for s in window),

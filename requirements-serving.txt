@@ -1,0 +1,2 @@
+-r requirements-db.txt
+redis==5.2.1

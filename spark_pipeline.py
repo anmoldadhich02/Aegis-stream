@@ -76,6 +76,53 @@ def features(payments):
                  F.coalesce(F.sum("p.amount_minor"),F.lit(0)).alias("prior_amount_minor")))
 
 
+def sync_features_to_redis(payments, feature_store=None, redis_url: str | None = None) -> dict:
+    """Publish Spark-processed canonical events and causal 24h account snapshots to Redis safely."""
+    from feature_store import RedisFeatureStore
+
+    fs = feature_store or RedisFeatureStore(redis_url)
+    event_rows = (
+        payments.select("event_id", "account_id", "occurred_at", "amount_minor", "partition", "offset")
+        .orderBy("partition", "offset")
+        .collect()
+    )
+    summary = {"events_synced": 0, "snapshots_synced": 0, "duplicates_skipped": 0, "stale_rejected": 0}
+    latest_by_account: dict[str, tuple] = {}
+    for row in event_rows:
+        occ = row.occurred_at.replace(tzinfo=UTC) if row.occurred_at.tzinfo is None else row.occurred_at.astimezone(UTC)
+        res = fs.record_event(
+            event_id=str(row.event_id),
+            account_id=row.account_id,
+            occurred_at=occ,
+            amount_minor=int(row.amount_minor),
+            kafka_offset=int(row.offset),
+        )
+        if res["status"] == "duplicate":
+            summary["duplicates_skipped"] += 1
+        elif res["status"] in ("written", "out_of_order_preserved"):
+            summary["events_synced"] += 1
+        prev = latest_by_account.get(row.account_id)
+        if prev is None or (occ, int(row.offset)) > (prev[0], prev[1]):
+            latest_by_account[row.account_id] = (occ, int(row.offset), str(row.event_id))
+
+    if latest_by_account:
+        feat_map = {r.event_id: (int(r.prior_count), int(r.prior_amount_minor)) for r in features(payments).collect()}
+        for acct, (occ, offset, eid) in latest_by_account.items():
+            cnt, amt = feat_map.get(eid, (0, 0))
+            st = fs.write_snapshot(
+                account_id=acct,
+                as_of=occ,
+                prior_count_24h=cnt,
+                prior_amount_minor_24h=amt,
+                kafka_offset=offset,
+            )
+            if st == "stale_rejected":
+                summary["stale_rejected"] += 1
+            else:
+                summary["snapshots_synced"] += 1
+    return summary
+
+
 def session():
     return (SparkSession.builder.appName("AegisStream-B2")
             .config("spark.sql.session.timeZone","UTC").getOrCreate())
@@ -86,11 +133,14 @@ if __name__ == "__main__":
     parser.add_argument("root",type=Path)
     parser.add_argument("--broker",default="127.0.0.1:19092")
     parser.add_argument("--topic",default="aegis.payments")
+    parser.add_argument("--redis-url",default=os.getenv("AEGIS_REDIS_URL"))
     args = parser.parse_args()
     spark = session()
     try:
         run(spark,args.broker,args.topic,args.root)
         payments = spark.read.parquet(str(args.root/"payments"))
         features(payments).write.mode("overwrite").parquet(str(args.root/"features"))
+        if args.redis_url:
+            sync_features_to_redis(payments, redis_url=args.redis_url)
     finally:
         spark.stop()

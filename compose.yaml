@@ -44,6 +44,21 @@ services:
       interval: 5s
       timeout: 5s
       retries: 12
+  redis:
+    profiles: [features, serving]
+    image: redis:7.4-alpine
+    command: ["redis-server", "--appendonly", "yes", "--appendfsync", "everysec"]
+    ports:
+      - "127.0.0.1:6379:6379"
+    mem_limit: 256m
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
 volumes:
   kafka-data:
   postgres-data:
+  redis-data:

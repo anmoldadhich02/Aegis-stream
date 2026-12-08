@@ -1,0 +1,27 @@
+name: D2 Redis online feature store acceptance
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  redis:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11.11'
+      - run: |
+          python -m venv .venv-serving
+          .venv-serving/bin/pip install -r requirements-serving.txt
+          .venv-serving/bin/python -m pytest -q
+      - run: docker compose --profile features up -d --wait
+      - run: |
+          AEGIS_REDIS_URL="redis://127.0.0.1:6379/0" \
+          AEGIS_TEST_DOCKER_RESTART=1 \
+          .venv-serving/bin/python verify_redis.py
+          .venv-serving/bin/python -m pytest -q
+      - if: failure()
+        run: docker compose --profile features logs --tail 100
+      - if: always()
+        run: docker compose --profile features down -v

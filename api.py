@@ -39,12 +39,17 @@ def score_version(event, version):
     )
 
 
-def create_app(database: str) -> FastAPI:
+def create_app(database: str, redis_url: str | None = None) -> FastAPI:
     app = FastAPI(title="AegisStream local ingestion")
     store = None
     if database.startswith(("postgresql", "sqlite+")):
         from db.store import SQLAlchemyStore
         store = SQLAlchemyStore(database)
+    feature_store = None
+    resolved_redis = redis_url if redis_url is not None else os.getenv("AEGIS_REDIS_URL")
+    if resolved_redis:
+        from feature_store import RedisFeatureStore
+        feature_store = RedisFeatureStore(resolved_redis)
 
     def connect():
         conn = sqlite3.connect(database, timeout=10)
@@ -57,6 +62,12 @@ def create_app(database: str) -> FastAPI:
 
     @app.post("/transactions", response_model=Decision)
     def ingest(event: Transaction, response: Response):
+        if feature_store is not None:
+            feature_store.read_features(
+                event.account_id,
+                event.occurred_at,
+                exclude_event_id=str(event.event_id),
+            )
         if store is not None:
             decision_dict, status_code = store.ingest_transaction(event, score_version)
             response.status_code = status_code
@@ -125,9 +136,16 @@ def create_app(database: str) -> FastAPI:
         return {"original": original, "hypothetical_action": action,
                 "threshold_minor": threshold_minor, "changed": action != original.action}
 
+    @app.get("/features/{account_id}")
+    def account_features(account_id: str, as_of: datetime | None = None):
+        if feature_store is None:
+            return {"status": "disabled", "account_id": account_id, "fallback_used": True}
+        stamp = as_of.astimezone(UTC) if as_of is not None else datetime.now(UTC)
+        return feature_store.read_features(account_id, stamp).to_dict()
+
     install_history(app, connect, store=store)
     from console_api import install_console
-    install_console(app, connect, score_usd_amount_v1, store=store)
+    install_console(app, connect, score_usd_amount_v1, store=store, feature_store=feature_store)
 
     dashboard = Path(__file__).parent / "dashboard" / "dist"
     if dashboard.is_dir():
