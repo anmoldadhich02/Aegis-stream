@@ -1,5 +1,6 @@
 """Drain available Kafka data and resume from the same durable query checkpoints."""
 import argparse
+from datetime import UTC
 import json
 import os
 from pathlib import Path
