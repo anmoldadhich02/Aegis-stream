@@ -33,6 +33,7 @@ def _run_alembic(db_url: str, *args: str):
 
 
 def _verify_store_behavior(db_url: str, restart_cmd: list[str] | None = None):
+    print("[D1] 1. Running Alembic upgrade head", flush=True)
     _run_alembic(db_url, "upgrade", "head")
     store = SQLAlchemyStore(db_url)
     assert store.health_check(), "Target database is not reachable"
@@ -45,6 +46,7 @@ def _verify_store_behavior(db_url: str, restart_cmd: list[str] | None = None):
     client = TestClient(create_app(db_url))
 
     # 1. Single ingest, replay, payload conflict (409), invalid payload (422).
+    print("[D1] 2. Testing ingest, replay, 409, 422", flush=True)
     p0 = sample_event(0, datetime(2026, 1, 1, tzinfo=UTC)).model_dump(mode="json")
     p0["amount_minor"] = 100000
     r_create = client.post("/transactions", json=p0)
@@ -55,6 +57,7 @@ def _verify_store_behavior(db_url: str, restart_cmd: list[str] | None = None):
     assert client.post("/transactions", json=p0 | {"amount_minor": -1}).status_code == 422
 
     # 2. Concurrent duplicate deliveries (8 threads racing on the same event_id).
+    print("[D1] 3. Testing 8-thread concurrent duplicates", flush=True)
     p1 = sample_event(1, datetime(2026, 1, 1, 12, tzinfo=UTC)).model_dump(mode="json")
     p1["amount_minor"] = 50000
     with ThreadPoolExecutor(8) as pool:
@@ -63,6 +66,7 @@ def _verify_store_behavior(db_url: str, restart_cmd: list[str] | None = None):
     assert all(r.json()["action"] == "allow" for r in res)
 
     # 3. Transaction rollback on failed persistence leaves zero partial rows.
+    print("[D1] 4. Testing rollback, confirmations, rule registry, and backfill", flush=True)
     bad_ev = sample_event(2, datetime(2026, 1, 2, tzinfo=UTC))
     try:
         with store.transaction() as s:
@@ -100,6 +104,7 @@ def _verify_store_behavior(db_url: str, restart_cmd: list[str] | None = None):
     assert pg_daily == [("2026-01-01", 2, 150000, 1), ("2026-01-02", 1, 120000, 0)]
 
     # 6. Database restart & persistence verification (when Compose restart command is provided).
+    print("[D1] 5. Testing restart and persistence", flush=True)
     if restart_cmd:
         subprocess.run(restart_cmd, cwd=str(REPO_ROOT), check=True)
         deadline = time.monotonic() + 30.0
@@ -115,6 +120,7 @@ def _verify_store_behavior(db_url: str, restart_cmd: list[str] | None = None):
     assert restarted_client.get(f"/decisions/{p3['event_id']}/replay").json()["matches"] is True
 
     # 7. Safe idempotent SQLite -> PostgreSQL/SQLAlchemy migration and reference parity.
+    print("[D1] 6. Testing SQLite -> target migration parity", flush=True)
     with TemporaryDirectory() as tmp:
         sq_path = Path(tmp) / "legacy.sqlite3"
         sq_client = TestClient(create_app(str(sq_path)))
@@ -153,4 +159,13 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except Exception as exc:
+        import traceback
+        tb = traceback.format_exc()
+        print(tb, file=sys.stderr)
+        if os.getenv("GITHUB_ACTIONS") == "true":
+            last_line = tb.strip().splitlines()[-1]
+            print(f"::error::{type(exc).__name__}: {last_line}")
+        raise
