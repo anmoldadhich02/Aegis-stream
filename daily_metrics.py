@@ -9,6 +9,9 @@ def rebuild(database, start: date, end: date):
     """Replace the inclusive UTC date range atomically, including late arrivals."""
     if start > end:
         raise ValueError("start must be on or before end")
+    if isinstance(database, str) and database.startswith(("postgresql", "sqlite+")):
+        from db.store import SQLAlchemyStore
+        return SQLAlchemyStore(database).rebuild_daily_metrics(start, end)
     with closing(sqlite3.connect(database, timeout=10)) as conn, conn:
         conn.execute("BEGIN IMMEDIATE")
         conn.execute("""CREATE TABLE IF NOT EXISTS daily_metrics (

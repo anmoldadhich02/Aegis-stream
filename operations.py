@@ -30,7 +30,7 @@ def _load_tabular_export(env_var, allowed_keys, error_label):
 
 def evidence(conn):
     result = {}
-    if conn.execute("SELECT 1 FROM sqlite_master WHERE name='backfills'").fetchone():
+    if conn is not None and conn.execute("SELECT 1 FROM sqlite_master WHERE name='backfills'").fetchone():
         result["Backfills"] = [dict(zip(("Start","End","Finished UTC"),row)) for row in
                                conn.execute("SELECT start,end,finished FROM backfills ORDER BY rowid DESC LIMIT 20")]
     path = os.getenv("AEGIS_SILVER_DB")
@@ -83,7 +83,9 @@ def evidence(conn):
             result["Backfills"] = runs + result.get("Backfills",[])
         except (OSError, ValueError, KeyError, TypeError):
             result["Export status"] = [{"Status":"Cannot read Delta snapshot"}]
-    local_changes = [dict(zip(("Version","Previous","Action","Recorded UTC"),row)) for row in
-                     conn.execute("SELECT * FROM rule_changes ORDER BY rowid DESC LIMIT 30")]
+    local_changes = []
+    if conn is not None:
+        local_changes = [dict(zip(("Version","Previous","Action","Recorded UTC"),row)) for row in
+                         conn.execute("SELECT * FROM rule_changes ORDER BY rowid DESC LIMIT 30")]
     result["Model registry"] = local_changes + result.get("Model registry",[])
     return result

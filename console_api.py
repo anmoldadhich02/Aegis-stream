@@ -17,7 +17,7 @@ from events import Transaction
 from scenarios import generate
 
 
-def install_console(app, connect, score):
+def install_console(app, connect, score, store=None):
     samples = deque(maxlen=1000)
     def experiment_store(conn):
         conn.execute("CREATE TABLE IF NOT EXISTS experiments (result TEXT NOT NULL)")
@@ -36,6 +36,8 @@ def install_console(app, connect, score):
 
     @app.get("/console/archive")
     def archive(before: str, offset: int = Query(0,ge=0)):
+        if store is not None:
+            return store.archive(datetime.fromisoformat(before), offset)
         with closing(connect()) as conn:
             rows = conn.execute("""SELECT payload,decision FROM decisions
                 WHERE julianday(json_extract(payload,'$.occurred_at'))<=julianday(?)
@@ -46,37 +48,49 @@ def install_console(app, connect, score):
     @app.get("/console")
     def overview():
         start = perf_counter()
-        with closing(connect()) as conn:
-            rows = [dict(json.loads(payload), **{"decision": json.loads(decision)})
-                    for payload, decision in conn.execute(
-                        "SELECT payload,decision FROM decisions ORDER BY rowid DESC LIMIT 200")]
-            total, reviews = conn.execute("""SELECT count(*), coalesce(sum(
-                json_extract(decision,'$.action')='review'),0) FROM decisions""").fetchone()
-            trend = list(conn.execute("""SELECT substr(json_extract(payload,'$.occurred_at'),1,10),
-                count(*) FROM decisions GROUP BY 1 ORDER BY 1 DESC LIMIT 14"""))
-            experiment_store(conn)
-            experiments = [json.loads(row[0]) for row in conn.execute("SELECT result FROM experiments ORDER BY rowid DESC LIMIT 20")]
-            operations = evidence(conn)
-            report = None
-            report_path = os.getenv("AEGIS_ML_REPORT")
-            if report_path:
-                try:
-                    with open(report_path,encoding="utf-8") as source:
-                        candidate = json.load(source)
-                    if isinstance(candidate,dict) and all(k in candidate for k in ("metrics","source","splits","limitations")):
-                        report = candidate
-                except (ValueError,OSError):
-                    pass
-            labelled, fraud = conn.execute("SELECT count(*),sum(fraud) FROM confirmations").fetchone()
-            latency, scored = conn.execute("SELECT avg(elapsed_ms),count(*) FROM scoring").fetchone()
-            newest = conn.execute("SELECT max(json_extract(payload,'$.occurred_at')) FROM decisions").fetchone()[0]
-            bands = dict(conn.execute("""SELECT CASE WHEN json_extract(payload,'$.amount_minor') < 50000 THEN 'Low'
-                WHEN json_extract(payload,'$.amount_minor') < 100000 THEN 'Elevated' ELSE 'Review' END, count(*)
-                FROM decisions GROUP BY 1"""))
+        report = None
+        report_path = os.getenv("AEGIS_ML_REPORT")
+        if report_path:
+            try:
+                with open(report_path,encoding="utf-8") as source:
+                    candidate = json.load(source)
+                if isinstance(candidate,dict) and all(k in candidate for k in ("metrics","source","splits","limitations")):
+                    report = candidate
+            except (ValueError,OSError):
+                pass
+        if store is not None:
+            stats = store.console_stats()
+            operations = evidence(None)
+            if stats["backfills"]:
+                operations["Backfills"] = stats["backfills"] + operations.get("Backfills", [])
+            operations["Model registry"] = stats["rule_changes"] + operations.get("Model registry", [])
+            rows, total, reviews, trend, experiments = stats["rows"], stats["total"], stats["reviews"], stats["trend"], stats["experiments"]
+            labelled, fraud, latency, scored, newest, bands = stats["labelled"], stats["fraud"], stats["mean_score_ms"], stats["scored"], stats["newest"], stats["bands"]
+            storage_backend, storage_online = stats["storage_backend"], stats["storage_online"]
+        else:
+            with closing(connect()) as conn:
+                rows = [dict(json.loads(payload), **{"decision": json.loads(decision)})
+                        for payload, decision in conn.execute(
+                            "SELECT payload,decision FROM decisions ORDER BY rowid DESC LIMIT 200")]
+                total, reviews = conn.execute("""SELECT count(*), coalesce(sum(
+                    json_extract(decision,'$.action')='review'),0) FROM decisions""").fetchone()
+                trend = list(conn.execute("""SELECT substr(json_extract(payload,'$.occurred_at'),1,10),
+                    count(*) FROM decisions GROUP BY 1 ORDER BY 1 DESC LIMIT 14"""))
+                experiment_store(conn)
+                experiments = [json.loads(row[0]) for row in conn.execute("SELECT result FROM experiments ORDER BY rowid DESC LIMIT 20")]
+                operations = evidence(conn)
+                labelled, fraud = conn.execute("SELECT count(*),sum(fraud) FROM confirmations").fetchone()
+                latency, scored = conn.execute("SELECT avg(elapsed_ms),count(*) FROM scoring").fetchone()
+                newest = conn.execute("SELECT max(json_extract(payload,'$.occurred_at')) FROM decisions").fetchone()[0]
+                bands = dict(conn.execute("""SELECT CASE WHEN json_extract(payload,'$.amount_minor') < 50000 THEN 'Low'
+                    WHEN json_extract(payload,'$.amount_minor') < 100000 THEN 'Elevated' ELSE 'Review' END, count(*)
+                    FROM decisions GROUP BY 1"""))
+                storage_backend, storage_online = "SQLite", True
         now = perf_counter()
         window = [s for s in list(samples) if now-s[0] <= 60]
         durations = sorted(s[2] for s in window)
         return dict(ml_evaluation=report,operations=operations,labelled=labelled,fraud=fraud or 0,mean_score_ms=latency,scored=scored,newest=newest,bands=bands,
+                    storage_backend=storage_backend,storage_online=storage_online,
                     http_ms={str(p):durations[round(p/100*(len(durations)-1))] for p in (50,95,99) if durations},rows=rows,total=total,reviews=reviews,trend=trend[::-1],
                     observed=datetime.now(UTC).isoformat(),query_ms=(now-start)*1000,
                     requests=len(window),errors=sum(s[1]>=400 for s in window),
@@ -146,7 +160,10 @@ def install_console(app, connect, score):
                     per_second=len(seen)/elapsed,score_p95_ms=sorted(times)[int(.95*(len(times)-1))],
                     calibration=calibration(amounts,labels,seed,settings),candidate=dict(candidate),bands=bins,phase_means=[sum(a)/len(a)/100 if a else None for a in phases],
                     recovered=recovered,settings=settings)
-        with closing(connect()) as conn, conn:
-            experiment_store(conn)
-            conn.execute("INSERT INTO experiments VALUES (?)", (json.dumps(result),))
+        if store is not None:
+            store.save_experiment(result)
+        else:
+            with closing(connect()) as conn, conn:
+                experiment_store(conn)
+                conn.execute("INSERT INTO experiments VALUES (?)", (json.dumps(result),))
         return result

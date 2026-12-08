@@ -41,6 +41,10 @@ def score_version(event, version):
 
 def create_app(database: str) -> FastAPI:
     app = FastAPI(title="AegisStream local ingestion")
+    store = None
+    if database.startswith(("postgresql", "sqlite+")):
+        from db.store import SQLAlchemyStore
+        store = SQLAlchemyStore(database)
 
     def connect():
         conn = sqlite3.connect(database, timeout=10)
@@ -53,6 +57,10 @@ def create_app(database: str) -> FastAPI:
 
     @app.post("/transactions", response_model=Decision)
     def ingest(event: Transaction, response: Response):
+        if store is not None:
+            decision_dict, status_code = store.ingest_transaction(event, score_version)
+            response.status_code = status_code
+            return Decision.model_validate(decision_dict)
         utc_event = event.model_copy(update={"occurred_at": event.occurred_at.astimezone(UTC)})
         payload = utc_event.model_dump_json()
         key = str(event.event_id)
@@ -77,30 +85,38 @@ def create_app(database: str) -> FastAPI:
 
     @app.get("/decisions", response_model=list[Decision])
     def recent(limit: int = Query(50, ge=1, le=200)):
+        if store is not None:
+            return [Decision.model_validate(d) for d in store.recent_decisions(limit)]
         with closing(connect()) as conn:
             rows = conn.execute("SELECT decision FROM decisions ORDER BY rowid DESC LIMIT ?", (limit,))
             return [Decision.model_validate_json(row[0]) for row in rows]
 
     @app.get("/decisions/{event_id}/replay")
     def replay(event_id: UUID):
-        with closing(connect()) as conn:
-            row = conn.execute(
-                "SELECT payload, decision FROM decisions WHERE event_id=?", (str(event_id),)
-            ).fetchone()
+        if store is not None:
+            row = store.get_decision_pair(str(event_id))
+        else:
+            with closing(connect()) as conn:
+                row = conn.execute(
+                    "SELECT payload, decision FROM decisions WHERE event_id=?", (str(event_id),)
+                ).fetchone()
         if row is None:
             raise HTTPException(404, "Decision not found")
         original = Decision.model_validate_json(row[1])
         if original.rule_version not in rule_registry.LIMITS:
             raise HTTPException(409, "Historical rule version is unavailable")
-        reproduced = score_version(Transaction.model_validate_json(row[0]),original.rule_version)
+        reproduced = score_version(Transaction.model_validate_json(row[0]), original.rule_version)
         return {"original": original, "reproduced": reproduced, "matches": original == reproduced}
 
     @app.get("/decisions/{event_id}/counterfactual")
     def counterfactual(event_id: UUID, threshold_minor: int = Query(ge=1, le=10**12)):
-        with closing(connect()) as conn:
-            row = conn.execute(
-                "SELECT payload, decision FROM decisions WHERE event_id=?", (str(event_id),)
-            ).fetchone()
+        if store is not None:
+            row = store.get_decision_pair(str(event_id))
+        else:
+            with closing(connect()) as conn:
+                row = conn.execute(
+                    "SELECT payload, decision FROM decisions WHERE event_id=?", (str(event_id),)
+                ).fetchone()
         if row is None:
             raise HTTPException(404, "Decision not found")
         payment = Transaction.model_validate_json(row[0])
@@ -109,9 +125,9 @@ def create_app(database: str) -> FastAPI:
         return {"original": original, "hypothetical_action": action,
                 "threshold_minor": threshold_minor, "changed": action != original.action}
 
-    install_history(app, connect)
+    install_history(app, connect, store=store)
     from console_api import install_console
-    install_console(app, connect, score_usd_amount_v1)
+    install_console(app, connect, score_usd_amount_v1, store=store)
 
     dashboard = Path(__file__).parent / "dashboard" / "dist"
     if dashboard.is_dir():
@@ -119,4 +135,4 @@ def create_app(database: str) -> FastAPI:
     return app
 
 
-app = create_app(os.getenv("AEGIS_DB", "aegis.sqlite3"))
+app = create_app(os.getenv("AEGIS_DB_URL") or os.getenv("AEGIS_DB", "aegis.sqlite3"))

@@ -1,0 +1,27 @@
+name: D1 PostgreSQL persistence acceptance
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  postgres:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11.11'
+      - run: |
+          python -m venv .venv-db
+          .venv-db/bin/pip install -r requirements-db.txt
+          .venv-db/bin/python -m pytest -q
+      - run: docker compose --profile storage up -d --wait
+      - run: |
+          AEGIS_DB_URL="postgresql+psycopg://aegis:aegis_dev_password@127.0.0.1:5432/aegis" \
+          AEGIS_TEST_DOCKER_RESTART=1 \
+          .venv-db/bin/python verify_postgres.py
+          .venv-db/bin/python -m pytest -q
+      - if: failure()
+        run: docker compose --profile storage logs --tail 100
+      - if: always()
+        run: docker compose --profile storage down -v

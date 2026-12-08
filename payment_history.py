@@ -20,10 +20,13 @@ def initialize(conn):
         event_id TEXT PRIMARY KEY, confirmed TEXT NOT NULL, fraud INTEGER NOT NULL)""")
 
 
-def install_history(app, connect):
+def install_history(app, connect, store=None):
     @app.put("/decisions/{event_id}/confirmation")
     def confirm(event_id: UUID, outcome: Confirmation):
         key = str(event_id)
+        if store is not None:
+            store.record_confirmation(key, outcome.fraud, outcome.confirmed_at)
+            return outcome
         stamp = outcome.confirmed_at.astimezone(UTC).isoformat()
         with closing(connect()) as conn, conn:
             conn.execute("BEGIN IMMEDIATE")
@@ -42,6 +45,11 @@ def install_history(app, connect):
     def history(event_id: UUID, as_of: AwareDatetime | None = None):
         cutoff = (as_of or datetime.now(UTC)).astimezone(UTC)
         key = str(event_id)
+        if store is not None:
+            result = store.get_history(key, cutoff)
+            if result is None:
+                raise HTTPException(404, "Payment outside replay window")
+            return result
         with closing(connect()) as conn:
             row = conn.execute("""SELECT json_extract(payload,'$.account_id'),json_extract(payload,'$.occurred_at'),
                 json_extract(payload,'$.amount_minor'), recorded,json_extract(decision,'$.rule_version') FROM decisions LEFT JOIN scoring USING(event_id)

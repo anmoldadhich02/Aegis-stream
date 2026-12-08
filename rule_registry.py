@@ -18,6 +18,10 @@ def active(conn):
 
 
 def change(database, version):
+    if database.startswith(("postgresql", "sqlite+")):
+        from db.store import SQLAlchemyStore
+        SQLAlchemyStore(database).change_rule(version)
+        return
     with closing(sqlite3.connect(database,timeout=10)) as conn, conn:
         conn.execute("BEGIN IMMEDIATE")
         initialize(conn)
