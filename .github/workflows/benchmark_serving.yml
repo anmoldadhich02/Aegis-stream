@@ -1,0 +1,26 @@
+name: D5 serving latency benchmark
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  benchmark:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      OMP_NUM_THREADS: 1
+      OPENBLAS_NUM_THREADS: 1
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11.11'
+      - run: |
+          python -m venv .venv-bench
+          .venv-bench/bin/pip install -r requirements-serving.txt -r requirements-mlflow.txt
+      - run: docker compose --profile storage --profile features up -d --wait
+      - run: |
+          AEGIS_DB_URL="postgresql+psycopg://aegis:aegis_dev_password@127.0.0.1:5432/aegis" \
+          AEGIS_REDIS_URL="redis://127.0.0.1:6379/0" \
+          .venv-bench/bin/python benchmark_serving.py --count 150 --warmup 25 --output "$RUNNER_TEMP/d5_ci_benchmark.json"
+      - if: always()
+        run: docker compose --profile storage --profile features down -v
