@@ -34,6 +34,7 @@ def migrate_sqlite(sqlite_path: str | Path, target_url: str) -> dict:
         with store.transaction() as session:
             now = datetime.now(UTC)
             if _table_exists(sconn, "decisions"):
+                pending_decisions: list[DecisionRecord] = []
                 for event_id, payload_raw, dec_raw in sconn.execute(
                     "SELECT event_id, payload, decision FROM decisions ORDER BY rowid"
                 ):
@@ -56,7 +57,7 @@ def migrate_sqlite(sqlite_path: str | Path, target_url: str) -> dict:
                             created_at=now,
                         )
                     )
-                    session.add(
+                    pending_decisions.append(
                         DecisionRecord(
                             decision_id=str(dec_obj.get("decision_id") or uuid4()),
                             event_id=event_id,
@@ -75,6 +76,9 @@ def migrate_sqlite(sqlite_path: str | Path, target_url: str) -> dict:
                         )
                     )
                     counts["transactions"] += 1
+                session.flush()
+                session.add_all(pending_decisions)
+                session.flush()
 
             if _table_exists(sconn, "scoring"):
                 for event_id, recorded_raw, elapsed_ms in sconn.execute(

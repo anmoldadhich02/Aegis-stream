@@ -6,7 +6,7 @@ from time import perf_counter
 from uuid import uuid4
 
 from fastapi import HTTPException
-from sqlalchemy import create_engine, delete, func, select, text
+from sqlalchemy import create_engine, delete, event, func, select, text
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import sessionmaker
 
@@ -51,6 +51,12 @@ class SQLAlchemyStore:
         else:
             kwargs["connect_args"] = {"check_same_thread": False}
         self.engine = create_engine(url, **kwargs)
+        if not url.startswith("postgresql"):
+            @event.listens_for(self.engine, "connect")
+            def _enable_sqlite_fks(dbapi_conn, _conn_record):
+                cur = dbapi_conn.cursor()
+                cur.execute("PRAGMA foreign_keys=ON")
+                cur.close()
         self.Session = sessionmaker(bind=self.engine, expire_on_commit=False, future=True)
         if auto_create:
             Base.metadata.create_all(self.engine)
@@ -148,6 +154,8 @@ class SQLAlchemyStore:
                         created_at=now,
                     )
                 )
+                # Flush parent transaction before child decision/metric rows so PostgreSQL FKs always resolve.
+                s.flush()
                 s.add(
                     DecisionRecord(
                         decision_id=str(getattr(decision, "decision_id", None) or uuid4()),
