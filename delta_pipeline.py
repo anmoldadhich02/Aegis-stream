@@ -73,9 +73,26 @@ def merge(spark, path, frame, keys, mutable=False):
 
 
 def decisions(spark, db):
-    with closing(sqlite3.connect(Path(db).resolve().as_uri()+"?mode=ro",uri=True)) as conn:
-        rows = conn.execute("""SELECT event_id,json_extract(decision,'$.action'),
-            json_extract(decision,'$.rule_version'),payload FROM decisions""").fetchall()
+    if isinstance(db, str) and db.startswith(("postgresql", "sqlite+")):
+        from sqlalchemy import select
+        from db.models import DecisionRecord, TransactionRecord
+        from db.store import SQLAlchemyStore
+
+        store = SQLAlchemyStore(db)
+        with store.Session() as s:
+            rows = s.execute(
+                select(
+                    DecisionRecord.event_id,
+                    DecisionRecord.action,
+                    DecisionRecord.rule_version,
+                    TransactionRecord.payload_json,
+                ).join(TransactionRecord, TransactionRecord.event_id == DecisionRecord.event_id)
+            ).all()
+        rows = [(r[0], r[1], r[2], r[3]) for r in rows]
+    else:
+        with closing(sqlite3.connect(Path(db).resolve().as_uri()+"?mode=ro",uri=True)) as conn:
+            rows = conn.execute("""SELECT event_id,json_extract(decision,'$.action'),
+                json_extract(decision,'$.rule_version'),payload FROM decisions""").fetchall()
     return spark.createDataFrame(rows,"event_id string, action string, rule_version string, payload string")
 
 

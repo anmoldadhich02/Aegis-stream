@@ -11,6 +11,7 @@ from sqlalchemy import (
     Integer,
     String,
     Text,
+    UniqueConstraint,
 )
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
@@ -52,6 +53,7 @@ class DecisionRecord(Base):
     risk_score: Mapped[float | None] = mapped_column(Float, nullable=True)
     serving_mode: Mapped[str] = mapped_column(String(32), nullable=False, default="rule")
     rule_version: Mapped[str] = mapped_column(String(64), nullable=False)
+    model_version: Mapped[str | None] = mapped_column(String(128), nullable=True)
     feature_version: Mapped[str] = mapped_column(String(64), nullable=False, default="payment-amount-v1")
     feature_freshness_ms: Mapped[float | None] = mapped_column(Float, nullable=True)
     fallback_used: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
@@ -121,3 +123,30 @@ class ExperimentRecord(Base):
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     result_json: Mapped[str] = mapped_column(Text, nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+
+class ShadowPredictionRecord(Base):
+    __tablename__ = "shadow_predictions"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    event_id: Mapped[str] = mapped_column(
+        String(36),
+        ForeignKey("transactions.event_id", ondelete="RESTRICT"),
+        nullable=False,
+        index=True,
+    )
+    model_version: Mapped[str] = mapped_column(String(128), nullable=False)
+    feature_version: Mapped[str] = mapped_column(String(64), nullable=False)
+    feature_status: Mapped[str] = mapped_column(String(32), nullable=False)
+    shadow_action: Mapped[str] = mapped_column(String(16), nullable=False)
+    shadow_score: Mapped[float | None] = mapped_column(Float, nullable=True)
+    live_action: Mapped[str] = mapped_column(String(16), nullable=False)
+    agreed: Mapped[bool] = mapped_column(Boolean, nullable=False)
+    fallback_or_error: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    error_detail: Mapped[str | None] = mapped_column(Text, nullable=True)
+    shadow_latency_ms: Mapped[float] = mapped_column(Float, nullable=False)
+    recorded_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, index=True)
+
+    __table_args__ = (
+        UniqueConstraint("event_id", "model_version", name="uq_shadow_event_model"),
+    )

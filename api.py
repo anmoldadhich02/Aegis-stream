@@ -139,11 +139,13 @@ def create_app(
     serving_mode: str | None = None,
     mlflow_tracking_dir: str | Path | None = None,
     predict_timeout_s: float = 0.15,
+    shadow_mode: bool | None = None,
 ) -> FastAPI:
     app = FastAPI(title="AegisStream local ingestion")
     mode = (serving_mode or os.getenv("AEGIS_SERVING_MODE", "rule")).strip()
     if mode not in ("rule", "ml_experimental"):
         raise ValueError(f"Unsupported serving mode: {mode}")
+    shadow_enabled = (shadow_mode if shadow_mode is not None else os.getenv("AEGIS_SHADOW_MODE") == "1")
 
     store = None
     if database.startswith(("postgresql", "sqlite+")):
@@ -157,14 +159,77 @@ def create_app(
 
     ml_service = None
     resolved_mlflow = mlflow_tracking_dir if mlflow_tracking_dir is not None else os.getenv("AEGIS_MLFLOW_DIR")
-    if mode == "ml_experimental" and resolved_mlflow:
+    if (mode == "ml_experimental" or shadow_enabled) and resolved_mlflow:
         from mlops.serving import OnlineInferenceService
         ml_service = OnlineInferenceService(resolved_mlflow, predict_timeout_s=predict_timeout_s)
+
+    def _run_shadow_eval(event: Transaction, live_dec: Decision, acct_features) -> None:
+        if not shadow_enabled or ml_service is None:
+            return
+        sh_start = perf_counter()
+        f_status = acct_features.status if acct_features is not None else "missing"
+        f_ver = acct_features.feature_version if acct_features is not None else "payment-amount-v1"
+        st = ml_service.status()
+        model_ver = f"{st['model_name']}:v{st['active_version']}" if st.get("active_version") else "unloaded"
+        sh_action = "error"
+        sh_score = None
+        fallback_or_err = False
+        err_msg = None
+        try:
+            if not st.get("model_loaded"):
+                fallback_or_err = True
+                err_msg = st.get("last_error") or "Shadow model unavailable"
+            else:
+                prior_cnt = acct_features.tx_count_24h if (acct_features and acct_features.status == "hit") else 0
+                prior_amt = acct_features.tx_amount_minor_24h if (acct_features and acct_features.status == "hit") else 0
+                if f_status in ("stale", "unavailable"):
+                    fallback_or_err = True
+                pred = ml_service.predict(event, prior_count_24h=prior_cnt, prior_amount_minor_24h=prior_amt)
+                sh_action = pred["action"]
+                sh_score = pred["risk_score"]
+                model_ver = pred["model_version"]
+                f_ver = pred["feature_version"]
+        except Exception as exc:
+            fallback_or_err = True
+            err_msg = f"{type(exc).__name__}: {exc}"
+        sh_lat = (perf_counter() - sh_start) * 1000.0
+        agreed = (sh_action == live_dec.action)
+        if store is not None:
+            store.record_shadow(
+                event_id=str(event.event_id),
+                model_version=model_ver,
+                feature_version=f_ver,
+                feature_status=f_status,
+                shadow_action=sh_action,
+                shadow_score=sh_score,
+                live_action=live_dec.action,
+                agreed=agreed,
+                fallback_or_error=fallback_or_err,
+                error_detail=err_msg,
+                shadow_latency_ms=sh_lat,
+            )
+        else:
+            with closing(connect()) as conn, conn:
+                conn.execute(
+                    """INSERT OR IGNORE INTO shadow_predictions
+                       (event_id, model_version, feature_version, feature_status, shadow_action, shadow_score,
+                        live_action, agreed, fallback_or_error, error_detail, shadow_latency_ms, recorded_at)
+                       VALUES (?,?,?,?,?,?,?,?,?,?,?,?)""",
+                    (str(event.event_id), model_ver, f_ver, f_status, sh_action, sh_score,
+                     live_dec.action, int(agreed), int(fallback_or_err), err_msg, sh_lat, datetime.now(UTC).isoformat()),
+                )
 
     def connect():
         conn = sqlite3.connect(database, timeout=10)
         conn.execute("""CREATE TABLE IF NOT EXISTS decisions (
             event_id TEXT PRIMARY KEY, payload TEXT NOT NULL, decision TEXT NOT NULL
+        )""")
+        conn.execute("""CREATE TABLE IF NOT EXISTS shadow_predictions (
+            id INTEGER PRIMARY KEY AUTOINCREMENT, event_id TEXT NOT NULL, model_version TEXT NOT NULL,
+            feature_version TEXT NOT NULL, feature_status TEXT NOT NULL, shadow_action TEXT NOT NULL,
+            shadow_score REAL, live_action TEXT NOT NULL, agreed INTEGER NOT NULL,
+            fallback_or_error INTEGER NOT NULL, error_detail TEXT, shadow_latency_ms REAL NOT NULL,
+            recorded_at TEXT NOT NULL, UNIQUE(event_id, model_version)
         )""")
         initialize(conn)
         rule_registry.initialize(conn)
@@ -190,7 +255,10 @@ def create_app(
         if store is not None:
             decision_dict, status_code = store.ingest_transaction(event, _score_tx)
             response.status_code = status_code
-            return Decision.model_validate(decision_dict)
+            dec_obj = Decision.model_validate(decision_dict)
+            if status_code == 201 and shadow_enabled:
+                _run_shadow_eval(event, dec_obj, acct_features)
+            return dec_obj
         utc_event = event.model_copy(update={"occurred_at": event.occurred_at.astimezone(UTC)})
         payload = utc_event.model_dump_json()
         key = str(event.event_id)
@@ -211,7 +279,9 @@ def create_app(
             conn.execute("INSERT INTO decisions VALUES (?, ?, ?)",
                          (key, payload, decision.model_dump_json()))
             response.status_code = 201
-            return decision
+        if shadow_enabled:
+            _run_shadow_eval(event, decision, acct_features)
+        return decision
 
     @app.get("/decisions", response_model=list[Decision])
     def recent(limit: int = Query(50, ge=1, le=200)):
@@ -301,9 +371,42 @@ def create_app(
         stamp = as_of.astimezone(UTC) if as_of is not None else datetime.now(UTC)
         return feature_store.read_features(account_id, stamp).to_dict()
 
+    def _shadow_summary():
+        if store is not None:
+            return store.shadow_summary()
+        with closing(connect()) as conn:
+            rows = conn.execute(
+                """SELECT event_id, model_version, feature_status, shadow_action, shadow_score,
+                          live_action, agreed, fallback_or_error, shadow_latency_ms
+                   FROM shadow_predictions ORDER BY id DESC LIMIT 200"""
+            ).fetchall()
+        total = len(rows)
+        if not total:
+            return {"total": 0, "agreed": 0, "disagreed": 0, "agreement_rate": None, "errors": 0, "mean_latency_ms": None, "recent": []}
+        agreed = sum(1 for r in rows if r[6])
+        errors = sum(1 for r in rows if r[7])
+        return {
+            "total": total,
+            "agreed": agreed,
+            "disagreed": total - agreed,
+            "agreement_rate": round(agreed / total, 4),
+            "errors": errors,
+            "mean_latency_ms": round(sum(r[8] for r in rows) / total, 4),
+            "recent": [
+                {"event_id": r[0], "model_version": r[1], "feature_status": r[2], "shadow_action": r[3],
+                 "shadow_score": r[4], "live_action": r[5], "agreed": bool(r[6]),
+                 "fallback_or_error": bool(r[7]), "shadow_latency_ms": round(r[8], 4)}
+                for r in rows[:20]
+            ],
+        }
+
+    @app.get("/models/shadow")
+    def shadow_status():
+        return {"shadow_enabled": shadow_enabled, **_shadow_summary()}
+
     @app.get("/models/status")
     def model_status():
-        base = {"serving_mode": mode, "experimental_ml_only": True}
+        base = {"serving_mode": mode, "shadow_enabled": shadow_enabled, "experimental_ml_only": True}
         if ml_service is None:
             return base | {"model_loaded": False, "active_version": None}
         return base | ml_service.status()
@@ -331,7 +434,11 @@ def create_app(
 
     install_history(app, connect, store=store)
     from console_api import install_console
-    install_console(app, connect, score_usd_amount_v1, store=store, feature_store=feature_store, ml_service=ml_service, serving_mode=mode)
+    install_console(
+        app, connect, score_usd_amount_v1,
+        store=store, feature_store=feature_store, ml_service=ml_service,
+        serving_mode=mode, shadow_summary_fn=_shadow_summary if shadow_enabled else None,
+    )
 
     dashboard = Path(__file__).parent / "dashboard" / "dist"
     if dashboard.is_dir():

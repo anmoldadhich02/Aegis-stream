@@ -1,0 +1,46 @@
+name: D4 end-to-end serving integration acceptance
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  serving-e2e:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      TZ: UTC
+      SPARK_LOCAL_IP: 127.0.0.1
+      OMP_NUM_THREADS: 1
+      OPENBLAS_NUM_THREADS: 1
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17.0.12+7'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11.11'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: npm ci && npm run build
+        working-directory: dashboard
+      - run: |
+          python -m venv .venv-e2e
+          .venv-e2e/bin/pip install -r requirements-serving.txt -r requirements-mlflow.txt -r requirements-delta.txt
+          .venv-e2e/bin/python -m pytest -q
+      - run: docker compose --profile streaming --profile storage --profile features up -d --wait
+      - name: End-to-end Kafka + Spark + Delta + Redis + MLflow + FastAPI + Postgres acceptance
+        run: |
+          source .venv-e2e/bin/activate
+          export PYSPARK_PYTHON="$VIRTUAL_ENV/bin/python"
+          export PYTHONPATH="$PWD"
+          export AEGIS_DB_URL="postgresql+psycopg://aegis:aegis_dev_password@127.0.0.1:5432/aegis"
+          export AEGIS_REDIS_URL="redis://127.0.0.1:6379/0"
+          export AEGIS_E2E_KAFKA=1
+          spark-submit --master 'local[2]' --conf spark.sql.shuffle.partitions=2 --driver-memory 2g --conf spark.databricks.delta.snapshotPartitions=2 --conf spark.sql.extensions=io.delta.sql.DeltaSparkSessionExtension --conf spark.sql.catalog.spark_catalog=org.apache.spark.sql.delta.catalog.DeltaCatalog --packages io.delta:delta-spark_2.12:3.3.1,org.apache.spark:spark-sql-kafka-0-10_2.12:3.5.5 verify_e2e_serving.py
+          python -m pytest -q
+      - if: failure()
+        run: docker compose --profile streaming --profile storage --profile features logs --tail 80
+      - if: always()
+        run: docker compose --profile streaming --profile storage --profile features down -v

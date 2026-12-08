@@ -17,7 +17,7 @@ from events import Transaction
 from scenarios import generate
 
 
-def install_console(app, connect, score, store=None, feature_store=None, ml_service=None, serving_mode="rule"):
+def install_console(app, connect, score, store=None, feature_store=None, ml_service=None, serving_mode="rule", shadow_summary_fn=None):
     samples = deque(maxlen=1000)
     def experiment_store(conn):
         conn.execute("CREATE TABLE IF NOT EXISTS experiments (result TEXT NOT NULL)")
@@ -93,10 +93,11 @@ def install_console(app, connect, score, store=None, feature_store=None, ml_serv
         fs_online = feature_store.health_check() if feature_store is not None else False
         fs_metrics = feature_store.metrics() if feature_store is not None else None
         ml_serving = ml_service.status() if ml_service is not None else None
+        shadow_summary = shadow_summary_fn() if shadow_summary_fn is not None else None
         return dict(ml_evaluation=report,operations=operations,labelled=labelled,fraud=fraud or 0,mean_score_ms=latency,scored=scored,newest=newest,bands=bands,
                     storage_backend=storage_backend,storage_online=storage_online,
                     feature_store_backend=fs_backend,feature_store_online=fs_online,feature_store_metrics=fs_metrics,
-                    serving_mode=serving_mode,ml_serving=ml_serving,
+                    serving_mode=serving_mode,ml_serving=ml_serving,shadow_summary=shadow_summary,
                     http_ms={str(p):durations[round(p/100*(len(durations)-1))] for p in (50,95,99) if durations},rows=rows,total=total,reviews=reviews,trend=trend[::-1],
                     observed=datetime.now(UTC).isoformat(),query_ms=(now-start)*1000,
                     requests=len(window),errors=sum(s[1]>=400 for s in window),

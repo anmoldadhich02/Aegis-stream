@@ -40,7 +40,7 @@ def _verify_store_behavior(db_url: str, restart_cmd: list[str] | None = None):
 
     # Clean tables when reusing a freshly started PostgreSQL database.
     with store.transaction() as s:
-        for tbl in ("experiments", "backfills", "daily_metrics", "rule_changes", "scoring_metrics", "confirmations", "decisions", "transactions"):
+        for tbl in ("experiments", "backfills", "daily_metrics", "rule_changes", "scoring_metrics", "confirmations", "shadow_predictions", "decisions", "transactions"):
             s.execute(text(f"DELETE FROM {tbl}"))
 
     client = TestClient(create_app(db_url))

@@ -19,6 +19,7 @@ from db.models import (
     ExperimentRecord,
     RuleChangeRecord,
     ScoringMetricRecord,
+    ShadowPredictionRecord,
     TransactionRecord,
 )
 from events import Transaction
@@ -166,6 +167,7 @@ class SQLAlchemyStore:
                         risk_score=getattr(decision, "risk_score", None),
                         serving_mode=getattr(decision, "serving_mode", "rule"),
                         rule_version=decision.rule_version,
+                        model_version=getattr(decision, "model_version", None),
                         feature_version=getattr(decision, "feature_version", "payment-amount-v1"),
                         feature_freshness_ms=getattr(decision, "feature_freshness_ms", None),
                         fallback_used=bool(getattr(decision, "fallback_used", False)),
@@ -407,3 +409,74 @@ class SQLAlchemyStore:
                 .order_by(DailyMetricRecord.day)
             ).all()
             return [(r[0], int(r[1]), int(r[2]), int(r[3])) for r in rows]
+
+    def record_shadow(
+        self,
+        *,
+        event_id: str,
+        model_version: str,
+        feature_version: str,
+        feature_status: str,
+        shadow_action: str,
+        shadow_score: float | None,
+        live_action: str,
+        agreed: bool,
+        fallback_or_error: bool,
+        error_detail: str | None,
+        shadow_latency_ms: float,
+    ) -> None:
+        try:
+            with self.transaction() as s:
+                s.add(
+                    ShadowPredictionRecord(
+                        event_id=str(event_id),
+                        model_version=model_version,
+                        feature_version=feature_version,
+                        feature_status=feature_status,
+                        shadow_action=shadow_action,
+                        shadow_score=shadow_score,
+                        live_action=live_action,
+                        agreed=agreed,
+                        fallback_or_error=fallback_or_error,
+                        error_detail=error_detail,
+                        shadow_latency_ms=shadow_latency_ms,
+                        recorded_at=datetime.now(UTC),
+                    )
+                )
+        except IntegrityError:
+            pass  # Duplicate shadow delivery is safely ignored without affecting live path
+
+    def shadow_summary(self) -> dict:
+        with self.Session() as s:
+            rows = s.execute(
+                select(ShadowPredictionRecord).order_by(ShadowPredictionRecord.id.desc()).limit(200)
+            ).scalars().all()
+        total = len(rows)
+        if not total:
+            return {"total": 0, "agreed": 0, "disagreed": 0, "agreement_rate": None, "errors": 0, "mean_latency_ms": None, "recent": []}
+        agreed = sum(1 for r in rows if r.agreed)
+        errors = sum(1 for r in rows if r.fallback_or_error)
+        mean_lat = sum(r.shadow_latency_ms for r in rows) / total
+        recent = [
+            {
+                "event_id": r.event_id,
+                "model_version": r.model_version,
+                "feature_status": r.feature_status,
+                "shadow_action": r.shadow_action,
+                "shadow_score": r.shadow_score,
+                "live_action": r.live_action,
+                "agreed": r.agreed,
+                "fallback_or_error": r.fallback_or_error,
+                "shadow_latency_ms": round(r.shadow_latency_ms, 4),
+            }
+            for r in rows[:20]
+        ]
+        return {
+            "total": total,
+            "agreed": agreed,
+            "disagreed": total - agreed,
+            "agreement_rate": round(agreed / total, 4),
+            "errors": errors,
+            "mean_latency_ms": round(mean_lat, 4),
+            "recent": recent,
+        }
