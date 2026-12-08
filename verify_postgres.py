@@ -166,6 +166,10 @@ if __name__ == "__main__":
         tb = traceback.format_exc()
         print(tb, file=sys.stderr)
         if os.getenv("GITHUB_ACTIONS") == "true":
-            last_line = tb.strip().splitlines()[-1]
-            print(f"::error::{type(exc).__name__}: {last_line}")
+            summary = " | ".join(
+                line.strip()
+                for line in tb.splitlines()
+                if 'File "' in line or "Error" in line or "Exception" in line
+            )[-400:]
+            print(f"::error::{summary}")
         raise
